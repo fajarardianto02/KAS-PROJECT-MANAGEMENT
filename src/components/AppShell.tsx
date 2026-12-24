@@ -228,7 +228,7 @@ export function AppShell({
             onClick={() => handleSelectRoute(allowedRoutes?.[0] ?? 'dashboard')}
             className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer"
           >
-            <BrandLogo size={28} className="shrink-0" />
+            <BrandLogo size={collapsed ? 28 : 34} className="shrink-0" />
             {!collapsed && (
               <div className="leading-none truncate">
                 <div className="font-display font-extrabold text-[13px] tracking-wide text-white">

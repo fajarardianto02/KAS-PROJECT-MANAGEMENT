@@ -92,7 +92,7 @@ export function LoginPage({ onLogin }: LoginPageProps) {
       >
         {/* Top Brand Header */}
         <div className="relative z-10 flex items-center gap-3.5">
-          <BrandLogo size={38} className="shrink-0" />
+          <BrandLogo size={46} className="shrink-0 shadow-md shadow-black/30" />
           <div className="leading-tight">
             <div className="font-display font-extrabold text-white tracking-wide text-lg sm:text-[19px]">
               CV KURNIA AGUNG SENTOSA
