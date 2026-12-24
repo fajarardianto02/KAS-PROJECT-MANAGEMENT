@@ -1,0 +1,170 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-navy-950: #060D19;
+  --color-navy-900: #081221;
+  --color-navy-850: #0B1526;
+  --color-navy-800: #0D192B;
+  --color-navy-750: #11223A;
+  --color-navy-700: #182C47;
+  --color-navy-border: #1B2F4A;
+  --color-navy-border-strong: #274163;
+
+  --color-gold-600: #C86A0F;
+  --color-gold-500: #E8831A;
+  --color-gold-400: #F59E0B;
+  --color-gold-300: #FBBF24;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: #060D19;
+    color: #F1F5F9;
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.kas-card {
+  background: linear-gradient(180deg, #0D1A2D 0%, #0A1525 100%);
+  border: 1px solid #1B2F4A;
+}
+
+.kas-card-hover {
+  transition: border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.kas-card-hover:hover {
+  border-color: #2A466B;
+}
+
+.kas-gold-btn {
+  background: linear-gradient(90deg, #D97706 0%, #E8831A 50%, #B45309 100%);
+  transition: filter 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.kas-gold-btn:hover {
+  filter: brightness(1.1);
+}
+
+.kas-gold-btn:active {
+  transform: translateY(1px);
+}
+
+.kas-active-nav {
+  background: linear-gradient(90deg, #E8831A 0%, #C86A0F 100%);
+  box-shadow: 0 4px 14px -4px rgba(232, 131, 26, 0.45);
+}
+
+/* Custom subtle dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #060D19;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1B2F4A;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #2B476C;
+}
+
+/* Animations */
+@keyframes kasFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.kas-fade-in {
+  animation: kasFadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kas-fade-in,
+  .kas-card-hover,
+  .kas-gold-btn {
+    animation: none;
+    transition: none;
+  }
+}
+
+@media print {
+  @page {
+    margin: 10mm;
+  }
+
+  html,
+  body,
+  #root {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #111827 !important;
+    min-height: auto !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .kas-card {
+    background: #ffffff !important;
+    border-color: #111827 !important;
+    color: #111827 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .kas-fade-in {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  table {
+    border-collapse: collapse !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  ::-webkit-scrollbar {
+    display: none !important;
+  }
+}
+

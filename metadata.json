@@ -1,0 +1,6 @@
+{
+  "name": "CV Kurnia Agung Sentosa — Sistem Manajemen Proyek Konstruksi",
+  "description": "Portal tata kelola proyek dan anggaran konstruksi terintegrasi untuk CV Kurnia Agung Sentosa dengan fitur RAB/BOQ, Kurva S, Manpower, Logistik, Keuangan, dan Dokumen Proyek.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
