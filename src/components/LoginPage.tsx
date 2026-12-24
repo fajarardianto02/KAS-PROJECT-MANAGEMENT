@@ -110,22 +110,6 @@ export function LoginPage({ onLogin }: LoginPageProps) {
             <span>Multi-Role RBAC Enterprise Version 2.5</span>
           </div>
 
-          <h1
-            className="font-display font-extrabold text-[clamp(2rem,3.4vw,2.95rem)] leading-[1.12] tracking-tight text-white mb-5"
-            style={{ textWrap: 'balance' }}
-          >
-            Sistem Tata Kelola Proyek &amp;{' '}
-            <span className="text-[#F59E0B]">
-              Anggaran Konstruksi Terintegrasi
-            </span>
-          </h1>
-
-          <p className="text-[14.5px] leading-relaxed text-slate-300/90 max-w-[490px] mb-8">
-            Platform operasional terpadu untuk pengawasan RAB, Backup Volume, Kurva S,
-            Logistik Material, Upah Tenaga Kerja, hingga Arus Kas Perusahaan sesuai
-            otorisasi masing-masing departemen.
-          </p>
-
           {/* 3 Feature Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <div className="rounded-xl border border-[#1E3B5A] bg-[#0B1E33]/85 px-4 py-3.5 hover:border-[#2C547D] transition-colors">
