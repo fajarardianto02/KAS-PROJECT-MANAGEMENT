@@ -5,6 +5,8 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Boxes,
+  ClipboardList,
+  ClipboardPlus,
   Download,
   FileSpreadsheet,
   History,
@@ -18,12 +20,32 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react';
-import { MaterialItem, ProcurementOrder, Project, Vendor, WorkCategory } from '../../types';
+import { isSupabaseConfigured } from '../../lib/supabase';
+import { createRecordId, dbSync } from '../../lib/supabaseSync';
+import {
+  MaterialItem,
+  MaterialRequestItem,
+  MaterialRequestPriority,
+  MaterialRequestStatus,
+  ProcurementOrder,
+  Project,
+  Vendor,
+  WorkCategory,
+} from '../../types';
 import { exportToCsv, formatNumberID, formatRupiah } from '../../utils/format';
 import { formatLongDateID, formatShortDateID, getTodayIsoWib } from '../../utils/workforce';
 import { CategorySelect } from '../CategorySelect';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Modal } from '../Modal';
+import { PrintPreviewModal, PrintPreviewPayload } from '../PrintPreviewModal';
+import {
+  buildMaterialRequestRecapHtml,
+  buildMaterialRequestSlipHtml,
+  downloadMaterialRequestRecapPdf,
+  downloadMaterialRequestSlipPdf,
+  MaterialRequestFormModal,
+  MaterialRequestsTable,
+} from './MaterialRequestsSection';
 
 export type MaterialTxType = 'Masuk' | 'Keluar' | 'Opname';
 
@@ -47,6 +69,7 @@ export interface MaterialLogEntry {
 const SATUAN_PRESETS = ['zak', 'm³', 'm²', 'm', 'kg', 'ton', 'btg', 'lbr', 'bh', 'set', 'liter', 'dus', 'roll', 'unit', 'ls'];
 const LOKASI_PRESETS = ['Gudang Utama', 'Gudang Tertutup A', 'Gudang Besi', 'Area Terbuka / Yard', 'Gudang MEP', 'Pos K3'];
 const LOG_STORAGE_PREFIX = 'kas_material_logs_v1';
+const REQ_STORAGE_PREFIX = 'kas_material_requests_v1';
 
 function loadMaterialLogs(storageKey: string): MaterialLogEntry[] {
   try {
@@ -59,12 +82,26 @@ function loadMaterialLogs(storageKey: string): MaterialLogEntry[] {
   }
 }
 
+function loadMaterialRequests(storageKey: string): MaterialRequestItem[] {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as MaterialRequestItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export interface MaterialsViewProps {
   items: MaterialItem[];
   categories: WorkCategory[];
   onAddCategory: (name: string) => WorkCategory | null;
   project?: Project;
   vendors?: Vendor[];
+  defaultRequester?: string;
+  userId?: string | null;
+  readOnly?: boolean;
   onAddItem: (item: MaterialItem) => void;
   onUpdateItem: (id: string, patch: Partial<MaterialItem>) => void;
   onDeleteItem: (id: string) => void;
@@ -79,6 +116,9 @@ export function MaterialsView({
   onAddCategory,
   project,
   vendors = [],
+  defaultRequester = '',
+  userId = null,
+  readOnly = false,
   onAddItem,
   onUpdateItem,
   onDeleteItem,
@@ -87,14 +127,24 @@ export function MaterialsView({
 }: MaterialsViewProps) {
   const todayIso = useMemo(() => getTodayIsoWib(), []);
   const logStorageKey = `${LOG_STORAGE_PREFIX}:${project?.id ?? 'default'}`;
+  const reqStorageKey = `${REQ_STORAGE_PREFIX}:${project?.id ?? 'default'}`;
 
-  const [tab, setTab] = useState<'inventory' | 'history'>('inventory');
+  const [tab, setTab] = useState<'inventory' | 'request' | 'history'>('inventory');
   const [search, setSearch] = useState('');
   const [kategoriFilter, setKategoriFilter] = useState<string>('ALL');
   const [kondisiFilter, setKondisiFilter] = useState<'ALL' | 'aman' | 'menipis' | 'habis'>('ALL');
   const [logs, setLogs] = useState<MaterialLogEntry[]>(() => loadMaterialLogs(logStorageKey));
   const [logTypeFilter, setLogTypeFilter] = useState<'ALL' | MaterialTxType>('ALL');
   const [logMaterialFilter, setLogMaterialFilter] = useState<string>('ALL');
+
+  // Material Requests state
+  const [requests, setRequests] = useState<MaterialRequestItem[]>(() => loadMaterialRequests(reqStorageKey));
+  const [reqStatusFilter, setReqStatusFilter] = useState<'ALL' | MaterialRequestStatus>('ALL');
+  const [reqPriorityFilter, setReqPriorityFilter] = useState<'ALL' | MaterialRequestPriority>('ALL');
+  const [reqModalOpen, setReqModalOpen] = useState(false);
+  const [editingReq, setEditingReq] = useState<MaterialRequestItem | null>(null);
+  const [presetReqMaterial, setPresetReqMaterial] = useState<MaterialItem | null>(null);
+  const [printPreview, setPrintPreview] = useState<PrintPreviewPayload | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<MaterialItem | null>(null);
@@ -126,10 +176,40 @@ export function MaterialsView({
     setLogs(loadMaterialLogs(logStorageKey));
   }, [logStorageKey]);
 
+  useEffect(() => {
+    const local = loadMaterialRequests(reqStorageKey);
+    setRequests(local);
+
+    let cancelled = false;
+    if (isSupabaseConfigured) {
+      void dbSync.fetchMaterialRequests(project?.id ?? null).then((remote) => {
+        if (cancelled || !remote) return;
+        setRequests(remote);
+        try {
+          window.localStorage.setItem(reqStorageKey, JSON.stringify(remote));
+        } catch {
+          // Abaikan kegagalan localStorage
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [reqStorageKey, project?.id]);
+
   const persistLogs = (next: MaterialLogEntry[]) => {
     setLogs(next);
     try {
       window.localStorage.setItem(logStorageKey, JSON.stringify(next));
+    } catch {
+      // Abaikan kegagalan localStorage
+    }
+  };
+
+  const persistRequests = (next: MaterialRequestItem[]) => {
+    setRequests(next);
+    try {
+      window.localStorage.setItem(reqStorageKey, JSON.stringify(next));
     } catch {
       // Abaikan kegagalan localStorage
     }
@@ -194,13 +274,40 @@ export function MaterialsView({
     });
   }, [logs, logTypeFilter, logMaterialFilter, search]);
 
+  const filteredRequests = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return requests.filter((r) => {
+      const matchStatus = reqStatusFilter === 'ALL' || r.status === reqStatusFilter;
+      const matchPriority = reqPriorityFilter === 'ALL' || r.prioritas === reqPriorityFilter;
+      const matchQ =
+        !q ||
+        r.nomorRequest.toLowerCase().includes(q) ||
+        r.namaMaterial.toLowerCase().includes(q) ||
+        (r.materialKode ?? '').toLowerCase().includes(q) ||
+        r.pemohon.toLowerCase().includes(q) ||
+        r.areaPekerjaan.toLowerCase().includes(q) ||
+        (r.nomorPo ?? '').toLowerCase().includes(q);
+      return matchStatus && matchPriority && matchQ;
+    });
+  }, [requests, reqStatusFilter, reqPriorityFilter, search]);
+
   const kpi = useMemo(() => {
     const totalNilai = items.reduce((s, m) => s + (Number(m.stok) || 0) * (Number(m.hargaSatuan) || 0), 0);
     const habisCount = items.filter((m) => m.stok <= 0).length;
     const menipisCount = items.filter((m) => m.stok > 0 && m.stok <= m.minStok).length;
     const amanCount = items.length - habisCount - menipisCount;
-    return { totalNilai, habisCount, menipisCount, amanCount, lowTotal: habisCount + menipisCount };
-  }, [items]);
+    const pendingReqCount = requests.filter((r) => r.status === 'Menunggu').length;
+    const approvedReqCount = requests.filter((r) => r.status === 'Disetujui' || r.status === 'Diproses PO').length;
+    return {
+      totalNilai,
+      habisCount,
+      menipisCount,
+      amanCount,
+      lowTotal: habisCount + menipisCount,
+      pendingReqCount,
+      approvedReqCount,
+    };
+  }, [items, requests]);
 
   const suggestCode = () => {
     const nums = items
@@ -391,6 +498,192 @@ export function MaterialsView({
     onNotify(`Draft PO otomatis dibuat untuk ${m.nama} (${po.jumlah}).`);
   };
 
+  const openNewRequest = (preset?: MaterialItem) => {
+    setEditingReq(null);
+    setPresetReqMaterial(preset ?? null);
+    setReqModalOpen(true);
+  };
+
+  const handleSaveRequest = (
+    payload: Omit<MaterialRequestItem, 'id' | 'createdAt'>,
+    editingId?: string,
+  ) => {
+    if (editingId) {
+      const existing = requests.find((r) => r.id === editingId);
+      if (!existing) return;
+      const updated: MaterialRequestItem = {
+        ...existing,
+        ...payload,
+        updatedAt: new Date().toISOString(),
+      };
+      persistRequests(requests.map((r) => (r.id === editingId ? updated : r)));
+      void dbSync.upsertMaterialRequest(updated, project?.id ?? null, userId);
+      onNotify(`Request ${updated.nomorRequest} diperbarui.`);
+      return;
+    }
+
+    const newItem: MaterialRequestItem = {
+      id: isSupabaseConfigured ? createRecordId('MR') : `MR-${Date.now()}`,
+      projectId: project?.id ?? null,
+      ...payload,
+      createdAt: new Date().toISOString(),
+    };
+    persistRequests([newItem, ...requests]);
+    void dbSync.upsertMaterialRequest(newItem, project?.id ?? null, userId);
+    setTab('request');
+    onNotify(`Request material ${newItem.nomorRequest} berhasil diajukan.`);
+  };
+
+  const handleApproveRequest = (req: MaterialRequestItem) => {
+    const updated: MaterialRequestItem = {
+      ...req,
+      status: 'Disetujui',
+      updatedAt: new Date().toISOString(),
+    };
+    persistRequests(requests.map((r) => (r.id === req.id ? updated : r)));
+    void dbSync.upsertMaterialRequest(updated, project?.id ?? null, userId);
+    onNotify(`Request ${req.nomorRequest} disetujui.`);
+  };
+
+  const handleRejectRequest = (req: MaterialRequestItem) => {
+    const updated: MaterialRequestItem = {
+      ...req,
+      status: 'Ditolak',
+      updatedAt: new Date().toISOString(),
+    };
+    persistRequests(requests.map((r) => (r.id === req.id ? updated : r)));
+    void dbSync.upsertMaterialRequest(updated, project?.id ?? null, userId);
+    onNotify(`Request ${req.nomorRequest} ditolak.`, 'warning');
+  };
+
+  const handleCreatePoFromRequest = (req: MaterialRequestItem) => {
+    if (!onCreateDraftPo) return;
+    const poNumber = `PO/KAS/${new Date().getFullYear()}/${String(Math.floor(100 + Math.random() * 899))}`;
+    const po: ProcurementOrder = {
+      id: `PO-${Date.now()}`,
+      projectId: project?.id ?? null,
+      nomorPo: poNumber,
+      vendor: vendors[0]?.nama ?? 'Vendor Material',
+      item: req.materialKode ? `${req.namaMaterial} (${req.materialKode})` : req.namaMaterial,
+      kategori: req.kategori,
+      jumlah: `${formatNumberID(req.jumlah, 2)} ${req.satuan}`,
+      nilai: Math.round((req.jumlah || 0) * (req.estimasiHarga || 0)),
+      tanggalOrder: todayIso,
+      estimasiTiba: req.tanggalDibutuhkan || todayIso,
+      status: 'Draft',
+    };
+    onCreateDraftPo(po);
+
+    const updated: MaterialRequestItem = {
+      ...req,
+      status: 'Diproses PO',
+      nomorPo: poNumber,
+      updatedAt: new Date().toISOString(),
+    };
+    persistRequests(requests.map((r) => (r.id === req.id ? updated : r)));
+    void dbSync.upsertMaterialRequest(updated, project?.id ?? null, userId);
+    onNotify(`Draft PO ${poNumber} dibuat dari ${req.nomorRequest}.`);
+  };
+
+  const handleReceiveRequestToStock = (req: MaterialRequestItem) => {
+    const linked = req.materialId ? items.find((m) => m.id === req.materialId) : undefined;
+    if (linked) {
+      const before = linked.stok;
+      const after = before + req.jumlah;
+      onUpdateItem(linked.id, { stok: after, terakhirUpdate: todayIso });
+      const entry: MaterialLogEntry = {
+        id: `MLOG-${Date.now()}`,
+        materialId: linked.id,
+        materialKode: linked.kode,
+        materialNama: linked.nama,
+        satuan: linked.satuan,
+        tipe: 'Masuk',
+        tanggal: todayIso,
+        qty: req.jumlah,
+        stokSebelum: before,
+        stokSesudah: after,
+        referensi: req.nomorPo ? `${req.nomorRequest} / ${req.nomorPo}` : req.nomorRequest,
+        pihak: req.pemohon || 'Logistik',
+        catatan: `Penerimaan dari Request Material${req.areaPekerjaan ? ` (${req.areaPekerjaan})` : ''}.`,
+        createdAt: new Date().toISOString(),
+      };
+      persistLogs([entry, ...logs]);
+    } else {
+      const newMatId = isSupabaseConfigured ? createRecordId('MAT') : `MAT-${Date.now()}`;
+      const newMatKode = req.materialKode || suggestCode();
+      const newMat: MaterialItem = {
+        id: newMatId,
+        projectId: project?.id ?? null,
+        kode: newMatKode,
+        nama: req.namaMaterial,
+        kategori: req.kategori,
+        satuan: req.satuan,
+        stok: req.jumlah,
+        minStok: Math.max(5, Math.round(req.jumlah * 0.25)),
+        hargaSatuan: req.estimasiHarga,
+        lokasiSimpan: 'Gudang Utama',
+        terakhirUpdate: todayIso,
+      };
+      onAddItem(newMat);
+      const entry: MaterialLogEntry = {
+        id: `MLOG-${Date.now() + 1}`,
+        materialId: newMatId,
+        materialKode: newMatKode,
+        materialNama: newMat.nama,
+        satuan: newMat.satuan,
+        tipe: 'Masuk',
+        tanggal: todayIso,
+        qty: req.jumlah,
+        stokSebelum: 0,
+        stokSesudah: req.jumlah,
+        referensi: req.nomorPo ? `${req.nomorRequest} / ${req.nomorPo}` : req.nomorRequest,
+        pihak: req.pemohon || 'Logistik',
+        catatan: 'Material baru diterima dari Request Material.',
+        createdAt: new Date().toISOString(),
+      };
+      persistLogs([entry, ...logs]);
+    }
+
+    const updated: MaterialRequestItem = {
+      ...req,
+      status: 'Diterima',
+      updatedAt: new Date().toISOString(),
+    };
+    persistRequests(requests.map((r) => (r.id === req.id ? updated : r)));
+    void dbSync.upsertMaterialRequest(updated, project?.id ?? null, userId);
+    onNotify(
+      `Barang dari ${req.nomorRequest} diterima (+${formatNumberID(req.jumlah, 2)} ${req.satuan} ${req.namaMaterial}).`,
+    );
+  };
+
+  const handleDeleteRequest = (req: MaterialRequestItem) => {
+    persistRequests(requests.filter((r) => r.id !== req.id));
+    void dbSync.deleteMaterialRequest(req.id, userId);
+    onNotify(`Request ${req.nomorRequest} dihapus.`, 'warning');
+  };
+
+  const handlePrintRequestSlip = (req: MaterialRequestItem) => {
+    setPrintPreview({
+      title: `Bon Permintaan Material — ${req.nomorRequest}`,
+      subtitle: `${req.namaMaterial} · ${formatNumberID(req.jumlah, 2)} ${req.satuan}`,
+      orientation: 'portrait',
+      marginMm: 10,
+      bodyHtml: buildMaterialRequestSlipHtml(req, project),
+      onDownloadPdf: () => downloadMaterialRequestSlipPdf(req, project),
+    });
+  };
+
+  const handlePrintRequestRecap = () => {
+    setPrintPreview({
+      title: `Rekap Permintaan Material — ${project?.nama ?? 'Proyek'}`,
+      subtitle: `${filteredRequests.length} permintaan material`,
+      orientation: 'landscape',
+      marginMm: 9,
+      bodyHtml: buildMaterialRequestRecapHtml(filteredRequests, project),
+      onDownloadPdf: () => downloadMaterialRequestRecapPdf(filteredRequests, project),
+    });
+  };
+
   const handleExportCsv = () => {
     const label = (project?.kode || 'Proyek').replace(/\s+/g, '-');
     if (tab === 'inventory') {
@@ -415,6 +708,30 @@ export function MaterialsView({
         }),
       );
       onNotify('Daftar stok material CSV berhasil diunduh.');
+    } else if (tab === 'request') {
+      exportToCsv(
+        `Request-Material-${label}.csv`,
+        ['No. Request', 'Tgl Request', 'Tgl Dibutuhkan', 'Kode', 'Nama Material', 'Kategori', 'Jumlah', 'Satuan', 'Est. Harga Satuan', 'Est. Total', 'Prioritas', 'Pemohon', 'Area Pekerjaan', 'Status', 'No. PO', 'Catatan'],
+        filteredRequests.map((r) => [
+          r.nomorRequest,
+          r.tanggalRequest,
+          r.tanggalDibutuhkan,
+          r.materialKode ?? '',
+          r.namaMaterial,
+          r.kategori,
+          r.jumlah,
+          r.satuan,
+          r.estimasiHarga,
+          Math.round((r.jumlah || 0) * (r.estimasiHarga || 0)),
+          r.prioritas,
+          r.pemohon,
+          r.areaPekerjaan,
+          r.status,
+          r.nomorPo ?? '',
+          r.catatan,
+        ]),
+      );
+      onNotify('Daftar request material CSV berhasil diunduh.');
     } else {
       exportToCsv(
         `Kartu-Stok-Material-${label}.csv`,
@@ -519,8 +836,40 @@ export function MaterialsView({
     ];
     XLSX.utils.book_append_sheet(wb, wsLog, 'Mutasi Material');
 
+    const reqHeaders = ['No. Request', 'Tgl Request', 'Dibutuhkan', 'Kode', 'Material', 'Kategori', 'Jumlah', 'Satuan', 'Est. Harga', 'Est. Total', 'Prioritas', 'Pemohon', 'Area', 'Status', 'No. PO', 'Catatan'];
+    const reqRows = requests.map((r) => [
+      r.nomorRequest,
+      r.tanggalRequest,
+      r.tanggalDibutuhkan,
+      r.materialKode ?? '',
+      r.namaMaterial,
+      r.kategori,
+      r.jumlah,
+      r.satuan,
+      r.estimasiHarga,
+      Math.round((r.jumlah || 0) * (r.estimasiHarga || 0)),
+      r.prioritas,
+      r.pemohon,
+      r.areaPekerjaan,
+      r.status,
+      r.nomorPo ?? '',
+      r.catatan,
+    ]);
+    const wsReq = XLSX.utils.aoa_to_sheet([
+      [`REKAP PERMINTAAN MATERIAL (REQUEST) — ${project?.nama ?? '-'}`],
+      [],
+      reqHeaders,
+      ...reqRows,
+    ]);
+    wsReq['!cols'] = [
+      { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 24 }, { wch: 14 },
+      { wch: 9 }, { wch: 8 }, { wch: 13 }, { wch: 14 }, { wch: 11 }, { wch: 16 },
+      { wch: 18 }, { wch: 13 }, { wch: 18 }, { wch: 24 },
+    ];
+    XLSX.utils.book_append_sheet(wb, wsReq, 'Request Material');
+
     XLSX.writeFile(wb, `Material-Gudang-${label}-${todayIso}.xlsx`);
-    onNotify('Laporan Excel Stok & Mutasi Material diunduh.');
+    onNotify('Laporan Excel Stok, Request & Mutasi Material diunduh.');
   };
 
   const previewAfterTx = (() => {
@@ -577,18 +926,29 @@ export function MaterialsView({
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => (tab === 'request' ? handlePrintRequestRecap() : window.print())}
             className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#243E61] bg-[#0B1728] text-xs font-medium text-slate-200 hover:border-amber-400/60 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Printer className="w-3.5 h-3.5" /> Cetak
           </button>
-          <button
-            type="button"
-            onClick={openAdd}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg kas-gold-btn text-xs font-semibold text-[#110C04] cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4" /> Tambah Material
-          </button>
+          {!readOnly && (
+            <>
+              <button
+                type="button"
+                onClick={() => openNewRequest()}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-amber-500/50 bg-amber-500/10 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <ClipboardPlus className="w-3.5 h-3.5" /> Request Material
+              </button>
+              <button
+                type="button"
+                onClick={openAdd}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg kas-gold-btn text-xs font-semibold text-[#110C04] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4" /> Tambah Material
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -633,16 +993,24 @@ export function MaterialsView({
             {kpi.habisCount} habis · {kpi.menipisCount} menipis (klik filter)
           </div>
         </button>
-        <div className="kas-card rounded-xl p-4">
+        <button
+          type="button"
+          onClick={() => setTab('request')}
+          className={`kas-card rounded-xl p-4 text-left cursor-pointer transition-colors ${
+            kpi.pendingReqCount > 0 ? 'hover:border-amber-400/60' : 'hover:border-[#2A4970]'
+          }`}
+        >
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Riwayat Mutasi</span>
-            <History className="w-4 h-4 text-amber-400" />
+            <span>Request Material</span>
+            <ClipboardList className={`w-4 h-4 ${kpi.pendingReqCount > 0 ? 'text-amber-400' : 'text-sky-400'}`} />
           </div>
-          <div className="font-mono text-2xl font-bold text-white tabular-nums mt-1.5">{logs.length}</div>
+          <div className={`font-mono text-2xl font-bold tabular-nums mt-1.5 ${kpi.pendingReqCount > 0 ? 'text-amber-400' : 'text-white'}`}>
+            {requests.length}
+          </div>
           <div className="text-[11px] text-slate-400 mt-1 tabular-nums">
-            {logs.filter((l) => l.tipe === 'Masuk').length} masuk · {logs.filter((l) => l.tipe === 'Keluar').length} keluar
+            {kpi.pendingReqCount} menunggu · {kpi.approvedReqCount} diproses
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Mode Switch & Filters */}
@@ -657,6 +1025,27 @@ export function MaterialsView({
               }`}
             >
               <PackageCheck className="w-3.5 h-3.5" /> Inventaris Stok ({items.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('request')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
+                tab === 'request' ? 'bg-[#E8831A] text-[#110C04] font-semibold' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>Request ({requests.length})</span>
+              {kpi.pendingReqCount > 0 && (
+                <span
+                  className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold ${
+                    tab === 'request'
+                      ? 'bg-[#110C04]/20 text-[#110C04]'
+                      : 'bg-amber-400 text-[#110C04]'
+                  }`}
+                >
+                  {kpi.pendingReqCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -675,7 +1064,13 @@ export function MaterialsView({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={tab === 'inventory' ? 'Cari kode, nama, lokasi...' : 'Cari material, SJ, penerima...'}
+              placeholder={
+                tab === 'inventory'
+                  ? 'Cari kode, nama, lokasi...'
+                  : tab === 'request'
+                    ? 'Cari no. MR, material, pemohon...'
+                    : 'Cari material, SJ, penerima...'
+              }
               className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#0A1829] border border-[#1E3552] text-[13px] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#E8831A]"
             />
           </div>
@@ -703,6 +1098,31 @@ export function MaterialsView({
                 <option value="aman" className="bg-[#081526]">Stok Aman</option>
                 <option value="menipis" className="bg-[#081526]">Menipis / Habis</option>
                 <option value="habis" className="bg-[#081526]">Habis (0)</option>
+              </select>
+            </>
+          ) : tab === 'request' ? (
+            <>
+              <select
+                value={reqStatusFilter}
+                onChange={(e) => setReqStatusFilter(e.target.value as 'ALL' | MaterialRequestStatus)}
+                className="h-9 px-3 rounded-lg bg-[#0A1829] border border-[#1E3552] text-xs text-slate-200 focus:outline-none focus:border-[#E8831A]"
+              >
+                <option value="ALL" className="bg-[#081526]">Semua Status</option>
+                <option value="Menunggu" className="bg-[#081526]">Menunggu</option>
+                <option value="Disetujui" className="bg-[#081526]">Disetujui</option>
+                <option value="Diproses PO" className="bg-[#081526]">Diproses PO</option>
+                <option value="Diterima" className="bg-[#081526]">Diterima</option>
+                <option value="Ditolak" className="bg-[#081526]">Ditolak</option>
+              </select>
+              <select
+                value={reqPriorityFilter}
+                onChange={(e) => setReqPriorityFilter(e.target.value as 'ALL' | MaterialRequestPriority)}
+                className="h-9 px-3 rounded-lg bg-[#0A1829] border border-[#1E3552] text-xs text-slate-200 focus:outline-none focus:border-[#E8831A]"
+              >
+                <option value="ALL" className="bg-[#081526]">Semua Prioritas</option>
+                <option value="Kritis" className="bg-[#081526]">Kritis</option>
+                <option value="Mendesak" className="bg-[#081526]">Mendesak</option>
+                <option value="Normal" className="bg-[#081526]">Normal</option>
               </select>
             </>
           ) : (
@@ -835,7 +1255,18 @@ export function MaterialsView({
                         </div>
                       </td>
                       <td className="py-2.5 px-4 text-right whitespace-nowrap print:hidden">
-                        {kondisi !== 'aman' && onCreateDraftPo && (
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => openNewRequest(m)}
+                            className="p-1.5 rounded-md text-amber-400 hover:bg-amber-500/15 cursor-pointer"
+                            title="Ajukan Request Material ini"
+                            aria-label={`Request ${m.nama}`}
+                          >
+                            <ClipboardPlus className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {!readOnly && kondisi !== 'aman' && onCreateDraftPo && (
                           <button
                             type="button"
                             onClick={() => handleQuickCreatePo(m)}
@@ -846,22 +1277,26 @@ export function MaterialsView({
                             <ShoppingCart className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => openEdit(m)}
-                          className="p-1.5 rounded-md text-slate-400 hover:text-amber-400 hover:bg-[#162C4A] cursor-pointer"
-                          aria-label={`Edit ${m.nama}`}
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(m)}
-                          className="p-1.5 rounded-md text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
-                          aria-label={`Hapus ${m.nama}`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {!readOnly && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEdit(m)}
+                              className="p-1.5 rounded-md text-slate-400 hover:text-amber-400 hover:bg-[#162C4A] cursor-pointer"
+                              aria-label={`Edit ${m.nama}`}
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(m)}
+                              className="p-1.5 rounded-md text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                              aria-label={`Hapus ${m.nama}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
                       </td>
                     </tr>
                   );
@@ -877,6 +1312,23 @@ export function MaterialsView({
             </table>
           </div>
         </div>
+      ) : tab === 'request' ? (
+        <MaterialRequestsTable
+          requests={filteredRequests}
+          readOnly={readOnly}
+          canCreatePo={Boolean(onCreateDraftPo)}
+          onApprove={handleApproveRequest}
+          onReject={handleRejectRequest}
+          onCreatePo={handleCreatePoFromRequest}
+          onReceiveToStock={handleReceiveRequestToStock}
+          onPrintSlip={handlePrintRequestSlip}
+          onEdit={(r) => {
+            setEditingReq(r);
+            setPresetReqMaterial(null);
+            setReqModalOpen(true);
+          }}
+          onDelete={handleDeleteRequest}
+        />
       ) : (
         <div className="kas-card rounded-xl overflow-hidden print:border print:border-black print:bg-white">
           <div className="overflow-x-auto max-h-[580px] print:max-h-none">
@@ -1233,6 +1685,25 @@ export function MaterialsView({
           }
           setDeleteTarget(null);
         }}
+      />
+
+      <MaterialRequestFormModal
+        open={reqModalOpen}
+        onClose={() => setReqModalOpen(false)}
+        editing={editingReq}
+        presetMaterial={presetReqMaterial}
+        materials={items}
+        existingRequests={requests}
+        categories={categoryOptions}
+        onAddCategory={onAddCategory}
+        defaultRequester={defaultRequester}
+        onSave={handleSaveRequest}
+      />
+
+      <PrintPreviewModal
+        payload={printPreview}
+        onClose={() => setPrintPreview(null)}
+        onNotify={onNotify}
       />
     </div>
   );

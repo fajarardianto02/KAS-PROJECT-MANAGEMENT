@@ -950,6 +950,62 @@ CREATE POLICY "project_docs_delete_editor"
   ON storage.objects FOR DELETE TO authenticated
   USING (bucket_id = 'project-documents' AND (public.is_admin() OR public.is_editor_or_above()));
 
+-- -----------------------------------------------------------------------------
+-- 11. TABEL PERMINTAAN MATERIAL (material_requests)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.material_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID REFERENCES public.projects(id) ON DELETE CASCADE,
+  nomor_request TEXT NOT NULL,
+  tanggal_request DATE NOT NULL DEFAULT CURRENT_DATE,
+  tanggal_dibutuhkan DATE,
+  material_id UUID REFERENCES public.materials(id) ON DELETE SET NULL,
+  material_kode TEXT NOT NULL DEFAULT '',
+  nama_material TEXT NOT NULL,
+  kategori TEXT NOT NULL DEFAULT 'Struktur',
+  satuan TEXT NOT NULL DEFAULT 'unit',
+  jumlah NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (jumlah >= 0),
+  estimasi_harga NUMERIC(18, 2) NOT NULL DEFAULT 0 CHECK (estimasi_harga >= 0),
+  prioritas TEXT NOT NULL DEFAULT 'Normal'
+    CHECK (prioritas IN ('Normal', 'Mendesak', 'Kritis')),
+  pemohon TEXT NOT NULL DEFAULT '',
+  area_pekerjaan TEXT NOT NULL DEFAULT '',
+  catatan TEXT NOT NULL DEFAULT '',
+  alasan_penolakan TEXT,
+  status TEXT NOT NULL DEFAULT 'Menunggu'
+    CHECK (status IN ('Menunggu', 'Disetujui', 'Diproses PO', 'Diterima', 'Ditolak')),
+  nomor_po TEXT,
+  created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_material_requests_project ON public.material_requests(project_id);
+
+ALTER TABLE public.material_requests ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS material_requests_select_policy ON public.material_requests;
+DROP POLICY IF EXISTS material_requests_insert_policy ON public.material_requests;
+DROP POLICY IF EXISTS material_requests_update_policy ON public.material_requests;
+DROP POLICY IF EXISTS material_requests_delete_policy ON public.material_requests;
+
+CREATE POLICY material_requests_select_policy
+  ON public.material_requests FOR SELECT TO authenticated
+  USING (public.is_admin() OR created_by = auth.uid() OR (project_id IS NOT NULL AND public.has_project_access(project_id)));
+
+CREATE POLICY material_requests_insert_policy
+  ON public.material_requests FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin() OR (public.is_editor_or_above() AND created_by = auth.uid() AND (project_id IS NULL OR public.can_edit_project(project_id))));
+
+CREATE POLICY material_requests_update_policy
+  ON public.material_requests FOR UPDATE TO authenticated
+  USING (public.is_admin() OR (public.is_editor_or_above() AND (created_by = auth.uid() OR (project_id IS NOT NULL AND public.can_edit_project(project_id)))))
+  WITH CHECK (public.is_admin() OR (public.is_editor_or_above() AND (created_by = auth.uid() OR (project_id IS NOT NULL AND public.can_edit_project(project_id)))));
+
+CREATE POLICY material_requests_delete_policy
+  ON public.material_requests FOR DELETE TO authenticated
+  USING (public.is_admin() OR (public.is_editor_or_above() AND (created_by = auth.uid() OR (project_id IS NOT NULL AND public.can_edit_project(project_id)))));
+
 -- =============================================================================
 -- SELESAI!
 -- Setelah membuat user pertama di Supabase Auth -> Users, jalankan perintah ini

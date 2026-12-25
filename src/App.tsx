@@ -1439,6 +1439,9 @@ export default function App() {
             onAddCategory={handleAddCategory}
             project={activeProject}
             vendors={vendors}
+            defaultRequester={currentUser.nama}
+            userId={authUserId}
+            readOnly={isReadOnly}
             onAddItem={(raw) => {
               if (!guardWrite('menambah material')) return;
               const item = { ...ensureEntityId(raw, 'MAT'), projectId: activeProjectId };

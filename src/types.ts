@@ -238,6 +238,39 @@ export interface MaterialItem {
   terakhirUpdate: string;
 }
 
+export type MaterialRequestStatus =
+  | 'Menunggu'
+  | 'Disetujui'
+  | 'Diproses PO'
+  | 'Diterima'
+  | 'Ditolak';
+
+export type MaterialRequestPriority = 'Normal' | 'Mendesak' | 'Kritis';
+
+export interface MaterialRequestItem {
+  id: string;
+  projectId?: string | null;
+  nomorRequest: string;
+  tanggalRequest: string; // YYYY-MM-DD
+  tanggalDibutuhkan: string; // YYYY-MM-DD
+  materialId?: string | null;
+  materialKode?: string;
+  namaMaterial: string;
+  kategori: WorkCategory;
+  satuan: string;
+  jumlah: number;
+  estimasiHarga: number;
+  prioritas: MaterialRequestPriority;
+  pemohon: string;
+  areaPekerjaan: string;
+  catatan: string;
+  alasanPenolakan?: string;
+  status: MaterialRequestStatus;
+  nomorPo?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface EquipmentItem {
   id: string;
   projectId?: string | null;

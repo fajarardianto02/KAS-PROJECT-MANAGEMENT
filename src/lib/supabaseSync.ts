@@ -11,6 +11,7 @@ import {
   FieldActivityItem,
   FinanceEntry,
   MaterialItem,
+  MaterialRequestItem,
   NavRoute,
   PriceDatabaseItem,
   ProcurementOrder,
@@ -867,6 +868,89 @@ export const dbSync = {
       created_by: userId,
     });
     if (error) throw error;
+  },
+
+  async fetchMaterialRequests(projectId: string | null): Promise<MaterialRequestItem[] | null> {
+    if (!isSupabaseConfigured || !supabase) return null;
+    try {
+      let query = supabase
+        .from('material_requests')
+        .select('*')
+        .order('created_at', { ascending: false });
+      const normalized = normalizeProjectId(projectId);
+      if (normalized) {
+        query = query.eq('project_id', normalized);
+      }
+      const { data, error } = await query;
+      if (error) return null;
+      return (data ?? []).map((r: Record<string, unknown>) => ({
+        id: String(r.id),
+        projectId: r.project_id ? String(r.project_id) : null,
+        nomorRequest: String(r.nomor_request ?? ''),
+        tanggalRequest: String(r.tanggal_request ?? '').slice(0, 10),
+        tanggalDibutuhkan: r.tanggal_dibutuhkan ? String(r.tanggal_dibutuhkan).slice(0, 10) : '',
+        materialId: r.material_id ? String(r.material_id) : null,
+        materialKode: r.material_kode ? String(r.material_kode) : undefined,
+        namaMaterial: String(r.nama_material ?? ''),
+        kategori: (r.kategori as WorkCategory) ?? 'Struktur',
+        satuan: String(r.satuan ?? 'unit'),
+        jumlah: Number(r.jumlah) || 0,
+        estimasiHarga: Number(r.estimasi_harga) || 0,
+        prioritas: (r.prioritas as MaterialRequestItem['prioritas']) ?? 'Normal',
+        pemohon: String(r.pemohon ?? ''),
+        areaPekerjaan: String(r.area_pekerjaan ?? ''),
+        catatan: String(r.catatan ?? ''),
+        alasanPenolakan: r.alasan_penolakan ? String(r.alasan_penolakan) : undefined,
+        status: (r.status as MaterialRequestItem['status']) ?? 'Menunggu',
+        nomorPo: r.nomor_po ? String(r.nomor_po) : undefined,
+        createdAt: String(r.created_at ?? new Date().toISOString()),
+        updatedAt: r.updated_at ? String(r.updated_at) : undefined,
+      }));
+    } catch {
+      return null;
+    }
+  },
+
+  async upsertMaterialRequest(item: MaterialRequestItem, projectId: string | null, userId: string | null): Promise<boolean> {
+    if (!isSupabaseConfigured || !supabase || !userId || !isUuid(item.id)) return false;
+    try {
+      const materialId = item.materialId && isUuid(item.materialId) ? item.materialId : null;
+      const { error } = await supabase.from('material_requests').upsert({
+        id: item.id,
+        project_id: normalizeProjectId(projectId),
+        nomor_request: item.nomorRequest,
+        tanggal_request: safeDateOrToday(item.tanggalRequest),
+        tanggal_dibutuhkan: safeDateOrNull(item.tanggalDibutuhkan),
+        material_id: materialId,
+        material_kode: item.materialKode ?? '',
+        nama_material: item.namaMaterial,
+        kategori: item.kategori,
+        satuan: item.satuan,
+        jumlah: item.jumlah,
+        estimasi_harga: item.estimasiHarga,
+        prioritas: item.prioritas,
+        pemohon: item.pemohon,
+        area_pekerjaan: item.areaPekerjaan,
+        catatan: item.catatan,
+        alasan_penolakan: item.alasanPenolakan ?? null,
+        status: item.status,
+        nomor_po: item.nomorPo ?? null,
+        created_by: userId,
+      });
+      return !error;
+    } catch {
+      return false;
+    }
+  },
+
+  async deleteMaterialRequest(id: string, userId: string | null): Promise<boolean> {
+    if (!isSupabaseConfigured || !supabase || !userId || !isUuid(id)) return false;
+    try {
+      const { error } = await supabase.from('material_requests').delete().eq('id', id);
+      return !error;
+    } catch {
+      return false;
+    }
   },
 
   async upsertEquipment(item: EquipmentItem, projectId: string | null, userId: string | null) {
