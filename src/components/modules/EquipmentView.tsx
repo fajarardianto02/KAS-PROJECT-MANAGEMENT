@@ -35,16 +35,17 @@ import {
   EquipmentLogType,
   EquipmentMeta,
   EquipmentMetaMap,
-  FuelType,
   InspectionChecklist,
+  RENTAL_RATE_UNITS,
+  RentalRateUnit,
   buildEquipmentCardHtml,
   buildFleetReportHtml,
-  computeServiceHealth,
   computeUnitMetrics,
   downloadEquipmentCardPdf,
   downloadFleetReportPdf,
   exportEquipmentCsv,
   exportEquipmentExcel,
+  formatRentalRateSuffix,
   getEquipmentLogStorageKey,
   loadEquipmentLogs,
   loadEquipmentMetaMap,
@@ -80,7 +81,6 @@ const JENIS_OPTIONS: EquipmentItem['jenis'][] = ['Alat Berat', 'Alat Ringan', 'S
 const KEPEMILIKAN_OPTIONS: EquipmentItem['kepemilikan'][] = ['Milik Sendiri', 'Sewa'];
 const STATUS_OPTIONS: EquipmentItem['status'][] = ['Tersedia', 'Digunakan', 'Perawatan'];
 const KONDISI_OPTIONS: EquipmentCondition[] = ['Baik', 'Perlu Cek', 'Rusak'];
-const FUEL_OPTIONS: FuelType[] = ['Solar', 'Bensin', 'Listrik', 'Manual'];
 const LOG_TYPE_OPTIONS: EquipmentLogType[] = ['Pemakaian', 'BBM', 'Servis', 'Mobilisasi', 'Inspeksi'];
 
 const CHECKLIST_LABELS: { key: keyof InspectionChecklist; label: string }[] = [
@@ -196,13 +196,7 @@ export function EquipmentView({
     lokasi: '',
     operator: '',
     biayaHarian: '',
-    merkModel: '',
-    tahunBuat: '',
-    noSeri: '',
-    bahanBakar: 'Solar' as FuelType,
-    hmSaatIni: '0',
-    intervalServisJam: '250',
-    hmServisTerakhir: '0',
+    satuanSewa: 'Hari' as RentalRateUnit,
     kondisi: 'Baik' as EquipmentCondition,
     vendorSewa: '',
     kontrakMulai: '',
@@ -245,9 +239,17 @@ export function EquipmentView({
     const activeCount = items.filter((e) => e.status === 'Digunakan').length;
     const readyCount = items.filter((e) => e.status === 'Tersedia').length;
     const maintCount = items.filter((e) => e.status === 'Perawatan').length;
-    const dailyRental = items
-      .filter((e) => e.kepemilikan === 'Sewa' && e.status !== 'Perawatan')
-      .reduce((s, e) => s + (Number(e.biayaHarian) || 0), 0);
+    const activeRentals = allMetrics.filter(
+      (m) => m.equipment.kepemilikan === 'Sewa' && m.equipment.status !== 'Perawatan',
+    );
+    const dailyRental = activeRentals
+      .filter((m) => (m.meta.satuanSewa ?? 'Hari') === 'Hari')
+      .reduce((s, m) => s + (Number(m.equipment.biayaHarian) || 0), 0);
+    const otherRentalCounts = {
+      Jam: activeRentals.filter((m) => m.meta.satuanSewa === 'Jam').length,
+      Bulan: activeRentals.filter((m) => m.meta.satuanSewa === 'Bulan').length,
+      Buah: activeRentals.filter((m) => m.meta.satuanSewa === 'Buah').length,
+    };
 
     const overdueService = allMetrics.filter((m) => m.serviceHealth.state === 'overdue').length;
     const soonService = allMetrics.filter((m) => m.serviceHealth.state === 'soon').length;
@@ -276,6 +278,7 @@ export function EquipmentView({
       readyCount,
       maintCount,
       dailyRental,
+      otherRentalCounts,
       overdueService,
       soonService,
       contractAlerts,
@@ -355,13 +358,7 @@ export function EquipmentView({
       lokasi: project?.lokasi || 'Area Proyek',
       operator: '',
       biayaHarian: '',
-      merkModel: '',
-      tahunBuat: '',
-      noSeri: '',
-      bahanBakar: 'Solar',
-      hmSaatIni: '0',
-      intervalServisJam: '250',
-      hmServisTerakhir: '0',
+      satuanSewa: 'Hari',
       kondisi: 'Baik',
       vendorSewa: '',
       kontrakMulai: '',
@@ -384,13 +381,7 @@ export function EquipmentView({
       lokasi: eq.lokasi,
       operator: eq.operator,
       biayaHarian: eq.biayaHarian ? String(eq.biayaHarian) : '',
-      merkModel: meta.merkModel ?? '',
-      tahunBuat: meta.tahunBuat ?? '',
-      noSeri: meta.noSeri ?? '',
-      bahanBakar: meta.bahanBakar ?? 'Solar',
-      hmSaatIni: String(meta.hmSaatIni ?? 0),
-      intervalServisJam: String(meta.intervalServisJam ?? 250),
-      hmServisTerakhir: String(meta.hmServisTerakhir ?? 0),
+      satuanSewa: meta.satuanSewa ?? 'Hari',
       kondisi: meta.kondisi ?? 'Baik',
       vendorSewa: meta.vendorSewa ?? '',
       kontrakMulai: meta.kontrakMulai ?? '',
@@ -415,20 +406,13 @@ export function EquipmentView({
       biayaHarian: parseCurrencyInput(unitForm.biayaHarian),
     };
 
-    const metaPayload: EquipmentMeta = {
-      merkModel: unitForm.merkModel.trim() || undefined,
-      tahunBuat: unitForm.tahunBuat.trim() || undefined,
-      noSeri: unitForm.noSeri.trim() || undefined,
-      bahanBakar: unitForm.bahanBakar,
-      hmSaatIni: parseDecimalInput(unitForm.hmSaatIni),
-      intervalServisJam: parseDecimalInput(unitForm.intervalServisJam),
-      hmServisTerakhir: parseDecimalInput(unitForm.hmServisTerakhir),
+    const metaPayload: Partial<EquipmentMeta> = {
       kondisi: unitForm.kondisi,
+      satuanSewa: unitForm.satuanSewa,
       vendorSewa: unitForm.kepemilikan === 'Sewa' ? unitForm.vendorSewa.trim() || undefined : undefined,
       kontrakMulai: unitForm.kepemilikan === 'Sewa' ? unitForm.kontrakMulai || undefined : undefined,
       kontrakSelesai: unitForm.kepemilikan === 'Sewa' ? unitForm.kontrakSelesai || undefined : undefined,
       catatanTeknis: unitForm.catatanTeknis.trim() || undefined,
-      lastInspeksiTanggal: editingUnit ? metaMap[editingUnit.id]?.lastInspeksiTanggal : undefined,
     };
 
     if (editingUnit) {
@@ -750,6 +734,20 @@ export function EquipmentView({
           </div>
           <div className="text-[11px] text-slate-400 mt-1 truncate">
             Est. 25 hr: {formatRupiah(kpis.dailyRental * 25)}
+            {(kpis.otherRentalCounts.Jam > 0 ||
+              kpis.otherRentalCounts.Bulan > 0 ||
+              kpis.otherRentalCounts.Buah > 0) && (
+              <>
+                {' · '}
+                {[
+                  kpis.otherRentalCounts.Jam > 0 ? `${kpis.otherRentalCounts.Jam}/jam` : null,
+                  kpis.otherRentalCounts.Bulan > 0 ? `${kpis.otherRentalCounts.Bulan}/bln` : null,
+                  kpis.otherRentalCounts.Buah > 0 ? `${kpis.otherRentalCounts.Buah}/bh` : null,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+              </>
+            )}
           </div>
         </div>
 
@@ -1034,7 +1032,9 @@ export function EquipmentView({
                       <div className="flex items-center gap-1.5 min-w-0">
                         <Wallet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                         <span className="font-mono text-[11px] truncate">
-                          {eq.biayaHarian > 0 ? `${formatRupiah(eq.biayaHarian)}/hr` : 'Milik / -'}
+                          {eq.biayaHarian > 0
+                            ? `${formatRupiah(eq.biayaHarian)}${formatRentalRateSuffix(meta.satuanSewa)}`
+                            : 'Milik / -'}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -1162,7 +1162,7 @@ export function EquipmentView({
                       <th className="py-3 px-3">Operator &amp; Lokasi</th>
                       <th className="py-3 px-3 text-right">HM Kini</th>
                       <th className="py-3 px-3">Servis Berikutnya</th>
-                      <th className="py-3 px-3 text-right">Biaya/Hari</th>
+                      <th className="py-3 px-3 text-right">Biaya Sewa</th>
                       <th className="py-3 px-4 text-right w-40">Aksi</th>
                     </tr>
                   </thead>
@@ -1237,8 +1237,10 @@ export function EquipmentView({
                               {sh.label}
                             </span>
                           </td>
-                          <td className="py-3 px-3 text-right font-mono tabular-nums text-amber-300">
-                            {eq.biayaHarian > 0 ? formatRupiah(eq.biayaHarian) : '-'}
+                          <td className="py-3 px-3 text-right font-mono tabular-nums text-amber-300 whitespace-nowrap">
+                            {eq.biayaHarian > 0
+                              ? `${formatRupiah(eq.biayaHarian)}${formatRentalRateSuffix(meta.satuanSewa)}`
+                              : '-'}
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1">
@@ -1483,7 +1485,7 @@ export function EquipmentView({
         open={unitModalOpen}
         onClose={() => setUnitModalOpen(false)}
         title={editingUnit ? `Edit Unit — ${editingUnit.kode}` : 'Tambah Unit Peralatan Baru'}
-        subtitle="Lengkapi identitas unit, spesifikasi teknis, interval servis HM, dan kontrak sewa bila relevan."
+        subtitle="Lengkapi informasi dasar unit peralatan dan kontrak sewa bila relevan."
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSaveUnit} className="space-y-4">
@@ -1579,106 +1581,30 @@ export function EquipmentView({
               />
             </div>
             <div>
-              <label className="block text-xs text-slate-300 mb-1">Biaya Sewa / Hari (Rp)</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={unitForm.biayaHarian}
-                onChange={(e) => setUnitForm({ ...unitForm, biayaHarian: e.target.value })}
-                placeholder="0"
-                className="w-full h-9 px-3 rounded-lg bg-[#081322] border border-[#1E3552] text-sm font-mono text-white"
-              />
-            </div>
-          </div>
-
-          {/* Spesifikasi Teknis & Jadwal Servis */}
-          <div className="rounded-lg bg-[#081322] border border-[#1B2F4A] p-3.5 space-y-3">
-            <div className="text-xs font-semibold text-amber-300">Spesifikasi Teknis &amp; Hour Meter (HM)</div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="col-span-2">
-                <label className="block text-[11px] text-slate-400 mb-1">Merk / Model</label>
+              <label className="block text-xs text-slate-300 mb-1">Biaya Sewa (Rp)</label>
+              <div className="flex gap-1.5">
                 <input
                   type="text"
-                  value={unitForm.merkModel}
-                  onChange={(e) => setUnitForm({ ...unitForm, merkModel: e.target.value })}
-                  placeholder="Komatsu PC200-8"
-                  className="w-full h-8 px-2.5 rounded-lg bg-[#0B1728] border border-[#1E3552] text-xs text-white"
+                  inputMode="numeric"
+                  value={unitForm.biayaHarian}
+                  onChange={(e) => setUnitForm({ ...unitForm, biayaHarian: e.target.value })}
+                  placeholder="0"
+                  className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-[#081322] border border-[#1E3552] text-sm font-mono text-white"
                 />
-              </div>
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Tahun Buat</label>
-                <input
-                  type="text"
-                  value={unitForm.tahunBuat}
-                  onChange={(e) => setUnitForm({ ...unitForm, tahunBuat: e.target.value })}
-                  placeholder="2023"
-                  className="w-full h-8 px-2.5 rounded-lg bg-[#0B1728] border border-[#1E3552] text-xs font-mono text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Bahan Bakar</label>
                 <select
-                  value={unitForm.bahanBakar}
-                  onChange={(e) => setUnitForm({ ...unitForm, bahanBakar: e.target.value as FuelType })}
-                  className="w-full h-8 px-2 rounded-lg bg-[#0B1728] border border-[#1E3552] text-xs text-white"
+                  value={unitForm.satuanSewa}
+                  onChange={(e) => setUnitForm({ ...unitForm, satuanSewa: e.target.value as RentalRateUnit })}
+                  aria-label="Satuan biaya sewa"
+                  className="h-9 px-2 rounded-lg bg-[#081322] border border-[#1E3552] text-xs text-amber-300 font-medium focus:outline-none focus:border-[#E8831A] shrink-0"
                 >
-                  {FUEL_OPTIONS.map((f) => <option key={f} value={f}>{f}</option>)}
+                  {RENTAL_RATE_UNITS.map((u) => (
+                    <option key={u} value={u}>
+                      /{u}
+                    </option>
+                  ))}
                 </select>
               </div>
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">No. Seri / Plat</label>
-                <input
-                  type="text"
-                  value={unitForm.noSeri}
-                  onChange={(e) => setUnitForm({ ...unitForm, noSeri: e.target.value })}
-                  placeholder="SN-00123"
-                  className="w-full h-8 px-2.5 rounded-lg bg-[#0B1728] border border-[#1E3552] text-xs font-mono text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">HM Saat Ini (Jam)</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={unitForm.hmSaatIni}
-                  onChange={(e) => setUnitForm({ ...unitForm, hmSaatIni: e.target.value })}
-                  className="w-full h-8 px-2.5 rounded-lg bg-[#0B1728] border border-[#1E3552] text-xs font-mono text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Interval Servis (Jam)</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={unitForm.intervalServisJam}
-                  onChange={(e) => setUnitForm({ ...unitForm, intervalServisJam: e.target.value })}
-                  placeholder="250"
-                  className="w-full h-8 px-2.5 rounded-lg bg-[#0B1728] border border-[#1E3552] text-xs font-mono text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">HM Servis Terakhir</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={unitForm.hmServisTerakhir}
-                  onChange={(e) => setUnitForm({ ...unitForm, hmServisTerakhir: e.target.value })}
-                  className="w-full h-8 px-2.5 rounded-lg bg-[#0B1728] border border-[#1E3552] text-xs font-mono text-white"
-                />
-              </div>
             </div>
-            {parseDecimalInput(unitForm.intervalServisJam) > 0 && (
-              <div className="text-[11px] text-slate-400">
-                Pratinjau status servis:{' '}
-                <strong className="text-sky-300">
-                  {computeServiceHealth({
-                    hmSaatIni: parseDecimalInput(unitForm.hmSaatIni),
-                    intervalServisJam: parseDecimalInput(unitForm.intervalServisJam),
-                    hmServisTerakhir: parseDecimalInput(unitForm.hmServisTerakhir),
-                  }).label}
-                </strong>
-              </div>
-            )}
           </div>
 
           {/* Kontrak Sewa */}

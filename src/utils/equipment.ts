@@ -9,6 +9,23 @@ import { formatLongDateID, formatShortDateID, getTodayIsoWib } from './workforce
 export type EquipmentLogType = 'Pemakaian' | 'Servis' | 'BBM' | 'Mobilisasi' | 'Inspeksi';
 export type EquipmentCondition = 'Baik' | 'Perlu Cek' | 'Rusak';
 export type FuelType = 'Solar' | 'Bensin' | 'Listrik' | 'Manual';
+export type RentalRateUnit = 'Hari' | 'Jam' | 'Bulan' | 'Buah';
+
+export const RENTAL_RATE_UNITS: RentalRateUnit[] = ['Hari', 'Jam', 'Bulan', 'Buah'];
+
+export function formatRentalRateSuffix(unit?: RentalRateUnit): string {
+  switch (unit) {
+    case 'Jam':
+      return '/jam';
+    case 'Bulan':
+      return '/bln';
+    case 'Buah':
+      return '/bh';
+    case 'Hari':
+    default:
+      return '/hr';
+  }
+}
 
 export interface InspectionChecklist {
   oliMesin: boolean;
@@ -60,6 +77,7 @@ export interface EquipmentMeta {
   kondisi?: EquipmentCondition;
   catatanTeknis?: string;
   lastInspeksiTanggal?: string;
+  satuanSewa?: RentalRateUnit;
 }
 
 export type EquipmentMetaMap = Record<string, EquipmentMeta>;
@@ -279,7 +297,12 @@ export function buildFleetReportHtml(
   project?: Project,
 ): string {
   const totalRental = metrics
-    .filter((m) => m.equipment.kepemilikan === 'Sewa' && m.equipment.status !== 'Perawatan')
+    .filter(
+      (m) =>
+        m.equipment.kepemilikan === 'Sewa' &&
+        m.equipment.status !== 'Perawatan' &&
+        (m.meta.satuanSewa ?? 'Hari') === 'Hari',
+    )
     .reduce((s, m) => s + (Number(m.equipment.biayaHarian) || 0), 0);
   const totalHours = metrics.reduce((s, m) => s + m.totalHours, 0);
   const totalFuel = metrics.reduce((s, m) => s + m.totalFuelLiter, 0);
@@ -593,7 +616,7 @@ export function exportEquipmentCsv(
       [
         'Kode', 'Nama Alat', 'Merk/Model', 'No. Seri', 'Jenis', 'Kepemilikan', 'Status', 'Kondisi',
         'Lokasi', 'Operator/PIC', 'HM Saat Ini', 'Status Servis', 'Vendor Sewa', 'Kontrak Selesai',
-        'Biaya Harian', 'Total Jam Log', 'Total BBM (L)', 'Total Biaya Log',
+        'Biaya Sewa', 'Satuan Sewa', 'Total Jam Log', 'Total BBM (L)', 'Total Biaya Log',
       ],
       metrics.map((m) => [
         m.equipment.kode,
@@ -611,6 +634,7 @@ export function exportEquipmentCsv(
         m.meta.vendorSewa ?? '',
         m.meta.kontrakSelesai ?? '',
         m.equipment.biayaHarian,
+        m.meta.satuanSewa ?? 'Hari',
         m.totalHours,
         m.totalFuelLiter,
         m.totalCost,
@@ -643,18 +667,18 @@ export function exportEquipmentExcel(
     [`Proyek: ${project?.nama ?? '-'}`],
     [`Tanggal: ${formatLongDateID(todayIso)}`],
     [],
-    ['No', 'Kode', 'Nama Alat', 'Merk/Model', 'Jenis', 'Kepemilikan', 'Status', 'Kondisi', 'Lokasi', 'Operator/PIC', 'HM Saat Ini', 'Status Servis', 'Biaya/Hari', 'Total Jam Log', 'Total BBM (L)', 'Total Biaya Log', 'Biaya/Jam'],
+    ['No', 'Kode', 'Nama Alat', 'Merk/Model', 'Jenis', 'Kepemilikan', 'Status', 'Kondisi', 'Lokasi', 'Operator/PIC', 'HM Saat Ini', 'Status Servis', 'Biaya Sewa', 'Satuan Sewa', 'Total Jam Log', 'Total BBM (L)', 'Total Biaya Log', 'Biaya/Jam'],
     ...metrics.map((m, i) => [
       i + 1, m.equipment.kode, m.equipment.nama, m.meta.merkModel ?? '', m.equipment.jenis,
       m.equipment.kepemilikan, m.equipment.status, m.meta.kondisi ?? 'Baik', m.equipment.lokasi,
       m.equipment.operator, m.meta.hmSaatIni ?? 0, m.serviceHealth.label, m.equipment.biayaHarian,
-      m.totalHours, m.totalFuelLiter, m.totalCost, m.costPerHour,
+      m.meta.satuanSewa ?? 'Hari', m.totalHours, m.totalFuelLiter, m.totalCost, m.costPerHour,
     ]),
   ]);
   wsFleet['!cols'] = [
     { wch: 4 }, { wch: 9 }, { wch: 24 }, { wch: 18 }, { wch: 12 }, { wch: 14 }, { wch: 12 },
-    { wch: 11 }, { wch: 18 }, { wch: 16 }, { wch: 11 }, { wch: 15 }, { wch: 14 }, { wch: 12 },
-    { wch: 12 }, { wch: 15 }, { wch: 13 },
+    { wch: 11 }, { wch: 18 }, { wch: 16 }, { wch: 11 }, { wch: 15 }, { wch: 14 }, { wch: 11 },
+    { wch: 12 }, { wch: 12 }, { wch: 15 }, { wch: 13 },
   ];
   XLSX.utils.book_append_sheet(wb, wsFleet, 'Armada Alat');
 

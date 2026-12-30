@@ -11,7 +11,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { EquipmentItem } from '../../types';
-import { EquipmentLogEntry, EquipmentLogType, UnitMetrics } from '../../utils/equipment';
+import { EquipmentLogEntry, EquipmentLogType, UnitMetrics, formatRentalRateSuffix } from '../../utils/equipment';
 import { formatNumberID, formatRupiah } from '../../utils/format';
 import { formatShortDateID } from '../../utils/workforce';
 import { Modal } from '../Modal';
@@ -128,6 +128,11 @@ export function EquipmentDetailModal({
                 <CalendarClock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span>
                   Sewa: <strong className="text-white">{meta.vendorSewa || '-'}</strong>
+                  {eq.biayaHarian > 0 && (
+                    <span className="font-mono text-amber-300 ml-1">
+                      · {formatRupiah(eq.biayaHarian)}{formatRentalRateSuffix(meta.satuanSewa)}
+                    </span>
+                  )}
                   {cs.state !== 'none' && (
                     <span className={cs.state === 'expired' ? 'text-rose-400 ml-1' : cs.state === 'expiring' ? 'text-amber-400 ml-1' : 'text-emerald-400 ml-1'}>
                       ({cs.label})
