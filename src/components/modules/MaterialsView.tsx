@@ -150,6 +150,7 @@ export function MaterialsView({
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<MaterialItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MaterialItem | null>(null);
+  const [deleteLogTarget, setDeleteLogTarget] = useState<MaterialLogEntry | null>(null);
 
   // Stock Movement Modal
   const [txTarget, setTxTarget] = useState<MaterialItem | null>(null);
@@ -1345,6 +1346,7 @@ export function MaterialsView({
                   <th className="py-3 px-3 text-right">Stok Awal → Akhir</th>
                   <th className="py-3 px-4">No. SJ / Ref &amp; Pihak</th>
                   <th className="py-3 px-4">Catatan</th>
+                  {!readOnly && <th className="py-3 px-4 text-right w-14 print:hidden">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#152842] print:divide-slate-300">
@@ -1387,12 +1389,25 @@ export function MaterialsView({
                       <td className="py-2.5 px-4 text-slate-400 max-w-[220px] truncate print:text-black" title={l.catatan}>
                         {l.catatan || '-'}
                       </td>
+                      {!readOnly && (
+                        <td className="py-2.5 px-4 text-right whitespace-nowrap print:hidden">
+                          <button
+                            type="button"
+                            onClick={() => setDeleteLogTarget(l)}
+                            className="p-1.5 rounded-md text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                            title="Hapus riwayat mutasi"
+                            aria-label={`Hapus riwayat ${l.materialNama}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
                 {filteredLogs.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-400 text-xs">
+                    <td colSpan={readOnly ? 7 : 8} className="py-10 text-center text-slate-400 text-xs">
                       Belum ada riwayat mutasi stok. Gunakan tombol Masuk / Keluar / Opname pada tab Inventaris Stok.
                     </td>
                   </tr>
@@ -1687,6 +1702,25 @@ export function MaterialsView({
             onNotify(`Material "${deleteTarget.nama}" dihapus.`, 'warning');
           }
           setDeleteTarget(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteLogTarget)}
+        title="Hapus Riwayat Kartu Stok"
+        itemName={
+          deleteLogTarget
+            ? `${deleteLogTarget.tipe} ${deleteLogTarget.materialNama} (${formatNumberID(deleteLogTarget.qty, 0)} ${deleteLogTarget.satuan})`
+            : ''
+        }
+        description="Hanya catatan riwayat mutasi pada Kartu Stok yang dihapus; jumlah stok fisik saat ini tidak berubah otomatis."
+        onCancel={() => setDeleteLogTarget(null)}
+        onConfirm={() => {
+          if (deleteLogTarget) {
+            persistLogs(logs.filter((l) => l.id !== deleteLogTarget.id));
+            onNotify(`Riwayat mutasi "${deleteLogTarget.materialNama}" dihapus.`, 'warning');
+          }
+          setDeleteLogTarget(null);
         }}
       />
 
