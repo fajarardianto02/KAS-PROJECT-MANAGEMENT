@@ -434,7 +434,7 @@ export function AppShell({
   };
 
   return (
-    <div className="min-h-screen flex bg-[#060D19] text-slate-100 print:block print:min-h-0 print:bg-white print:text-black">
+    <div className="min-h-screen flex bg-[#060D19] text-slate-100 overflow-x-clip print:block print:min-h-0 print:bg-white print:text-black">
       {/* Desktop Sidebar */}
       <aside
         className={`hidden lg:block print:hidden shrink-0 sticky top-0 h-screen transition-all duration-200 ${
@@ -464,11 +464,16 @@ export function AppShell({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Header Bar */}
-        <header className="sticky top-0 z-30 h-16 bg-[#071323]/95 backdrop-blur-sm border-b border-[#162942] px-4 lg:px-6 flex items-center justify-between gap-4 print:hidden">
-          <div className="flex items-center gap-3 flex-1 max-w-[520px]">
+        <header className="sticky top-0 z-30 h-16 bg-[#071323]/95 backdrop-blur-sm border-b border-[#162942] px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
+          <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-[520px]">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(true)}
+              onClick={() => {
+                setNotifOpen(false);
+                setProfileOpen(false);
+                setSearchFocused(false);
+                setMobileMenuOpen(true);
+              }}
               className="lg:hidden p-2 rounded-lg text-slate-300 hover:text-white hover:bg-[#102036] transition-colors shrink-0"
               aria-label="Buka navigasi"
             >
@@ -476,21 +481,25 @@ export function AppShell({
             </button>
 
             {/* Global Search */}
-            <div ref={searchRef} className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <div ref={searchRef} className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 sm:left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
-                onFocus={() => setSearchFocused(true)}
+                onFocus={() => {
+                  setNotifOpen(false);
+                  setProfileOpen(false);
+                  setSearchFocused(true);
+                }}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari proyek, dokumen, atau fitur..."
-                className="w-full h-9 pl-10 pr-8 rounded-lg bg-[#0A1829] border border-[#1E3552] text-[13px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#E8831A]/80 transition-colors"
+                placeholder="Cari proyek, fitur..."
+                className="w-full h-9 pl-9 sm:pl-10 pr-7 sm:pr-8 rounded-lg bg-[#0A1829] border border-[#1E3552] text-[13px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#E8831A]/80 transition-colors"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  className="absolute right-2 sm:right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
                   aria-label="Hapus pencarian"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -498,7 +507,7 @@ export function AppShell({
               )}
 
               {searchFocused && searchQuery.trim().length > 0 && (
-                <div className="absolute left-0 right-0 top-[44px] rounded-xl bg-[#0B182C] border border-[#243E61] shadow-2xl overflow-hidden z-40">
+                <div className="fixed inset-x-3 top-[68px] sm:inset-x-auto sm:absolute sm:left-0 sm:right-0 sm:top-[44px] max-h-[calc(100dvh-84px)] overflow-y-auto overscroll-contain rounded-xl bg-[#0B182C] border border-[#243E61] shadow-2xl z-40">
                   {searchResults.length === 0 ? (
                     <div className="px-4 py-5 text-center text-xs text-slate-400">
                       Tidak ditemukan hasil untuk &ldquo;{searchQuery}&rdquo;
@@ -533,13 +542,17 @@ export function AppShell({
           </div>
 
           {/* Right Utilities */}
-          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
             <PWAInstallButton />
             {/* Notifications */}
             <div ref={notifRef} className="relative">
               <button
                 type="button"
-                onClick={() => setNotifOpen((prev) => !prev)}
+                onClick={() => {
+                  setProfileOpen(false);
+                  setSearchFocused(false);
+                  setNotifOpen((prev) => !prev);
+                }}
                 className="relative p-2 rounded-lg text-[#F59E0B] hover:bg-[#11223A] transition-colors cursor-pointer"
                 aria-label="Notifikasi"
               >
@@ -552,22 +565,22 @@ export function AppShell({
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 top-[46px] w-[340px] max-w-[90vw] rounded-xl bg-[#0B182C] border border-[#243E61] shadow-2xl overflow-hidden z-40">
-                  <div className="px-4 py-3 border-b border-[#1A304E] flex items-center justify-between gap-2">
-                    <span className="text-[13px] font-semibold text-white">
+                <div className="fixed inset-x-3 top-[68px] sm:inset-x-auto sm:absolute sm:right-0 sm:top-[46px] sm:w-[360px] max-h-[calc(100dvh-84px)] sm:max-h-[440px] flex flex-col rounded-xl bg-[#0B182C] border border-[#243E61] shadow-2xl overflow-hidden z-40">
+                  <div className="px-4 py-3 border-b border-[#1A304E] flex items-center justify-between gap-2 shrink-0">
+                    <span className="text-[13px] font-semibold text-white truncate">
                       Notifikasi ({unreadCount} baru)
                     </span>
                     {unreadCount > 0 && (
                       <button
                         type="button"
                         onClick={onMarkAllNotificationsRead}
-                        className="text-[11px] text-amber-400 hover:underline cursor-pointer whitespace-nowrap"
+                        className="text-[11px] text-amber-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
                       >
                         Tandai semua dibaca
                       </button>
                     )}
                   </div>
-                  <div className="max-h-[340px] overflow-y-auto divide-y divide-[#152842]">
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-[#152842]">
                     {notifications.length === 0 ? (
                       <div className="px-4 py-8 text-center">
                         <Bell className="w-7 h-7 text-slate-600 mx-auto mb-2" />
@@ -597,18 +610,18 @@ export function AppShell({
                               setNotifOpen(false);
                               onNavigate(n.targetRoute);
                             }}
-                            className={`w-full px-4 py-3 text-left hover:bg-[#11233D] transition-colors cursor-pointer ${
+                            className={`w-full px-3.5 sm:px-4 py-3 text-left hover:bg-[#11233D] transition-colors cursor-pointer ${
                               !n.dibaca ? 'bg-[#0F2038]/70' : 'opacity-75'
                             }`}
                           >
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="flex items-start gap-2 min-w-0">
+                            <div className="flex items-start justify-between gap-2 min-w-0">
+                              <span className="flex items-start gap-2 min-w-0 flex-1">
                                 <span
                                   className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
                                     n.dibaca ? 'bg-slate-600' : dotCls
                                   }`}
                                 />
-                                <span className={`text-[12.5px] leading-snug ${n.dibaca ? 'font-medium text-slate-300' : 'font-semibold text-white'}`}>
+                                <span className={`text-[12.5px] leading-snug break-words min-w-0 ${n.dibaca ? 'font-medium text-slate-300' : 'font-semibold text-white'}`}>
                                   {n.judul}
                                 </span>
                               </span>
@@ -616,7 +629,7 @@ export function AppShell({
                                 {n.waktu}
                               </span>
                             </div>
-                            <p className="text-[11.5px] text-slate-400 mt-1 pl-4 leading-relaxed">
+                            <p className="text-[11.5px] text-slate-400 mt-1 pl-4 leading-relaxed break-words">
                               {n.pesan}
                             </p>
                           </button>
@@ -629,8 +642,8 @@ export function AppShell({
             </div>
 
             {/* User Profile */}
-            <div ref={profileRef} className="relative flex items-center gap-2.5 pl-1">
-              <div className="w-9 h-9 rounded-full bg-slate-100 text-[#0B1728] flex items-center justify-center text-xs font-extrabold shrink-0">
+            <div ref={profileRef} className="relative flex items-center gap-1 sm:gap-2.5 sm:pl-1">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-100 text-[#0B1728] flex items-center justify-center text-xs font-extrabold shrink-0">
                 {user.inisial}
               </div>
               <div className="hidden sm:block leading-tight">
@@ -643,7 +656,11 @@ export function AppShell({
               </div>
               <button
                 type="button"
-                onClick={() => setProfileOpen((prev) => !prev)}
+                onClick={() => {
+                  setNotifOpen(false);
+                  setSearchFocused(false);
+                  setProfileOpen((prev) => !prev);
+                }}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#11223A] transition-colors cursor-pointer"
                 aria-label="Menu akun"
               >
@@ -651,7 +668,7 @@ export function AppShell({
               </button>
 
               {profileOpen && (
-                <div className="absolute right-0 top-[48px] w-[240px] rounded-xl bg-[#0B182C] border border-[#243E61] shadow-2xl p-1.5 z-40">
+                <div className="fixed right-3 top-[68px] w-[calc(100vw-24px)] max-w-[260px] sm:absolute sm:right-0 sm:top-[48px] sm:w-[240px] rounded-xl bg-[#0B182C] border border-[#243E61] shadow-2xl p-1.5 z-40">
                   <div className="px-3 py-2 border-b border-[#1A304E] mb-1">
                     <div className="text-[12.5px] font-semibold text-white truncate">
                       {user.nama}
@@ -704,10 +721,10 @@ export function AppShell({
         </header>
 
         {/* Sub-header Motto & Active Project Switcher Strip */}
-        <div className="px-4 lg:px-6 py-2 border-b border-[#102036] bg-[#060E1B] flex flex-wrap items-center justify-between gap-2.5 text-[11.5px] print:hidden">
+        <div className="px-3 sm:px-4 lg:px-6 py-2 border-b border-[#102036] bg-[#060E1B] flex flex-wrap items-center justify-between gap-2 text-[11.5px] print:hidden">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-            <span className="font-semibold text-[#F59E0B] tracking-wide whitespace-nowrap">
+            <span className="font-semibold text-[#F59E0B] tracking-wide truncate">
               CV KURNIA AGUNG SENTOSA
             </span>
             <span className="text-slate-500 hidden lg:inline">—</span>
@@ -717,7 +734,7 @@ export function AppShell({
           </div>
 
           {/* Active Project Selector */}
-          <div className="flex items-center gap-3 shrink-0 max-w-full">
+          <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto min-w-0">
             {readOnly && (
               <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-sky-300 whitespace-nowrap shrink-0">
                 <Eye className="w-3.5 h-3.5 text-sky-400" />
@@ -728,13 +745,13 @@ export function AppShell({
               Proyek Aktif:
             </span>
             {projects.length > 0 ? (
-              <div className="relative flex items-center">
+              <div className="relative flex items-center flex-1 sm:flex-none min-w-0">
                 <Building2 className="w-3.5 h-3.5 text-amber-400 absolute left-2.5 pointer-events-none" />
                 <select
                   aria-label="Pilih proyek aktif"
                   value={activeProjectId ?? projects[0].id}
                   onChange={(e) => onSelectProject(e.target.value)}
-                  className="h-8 pl-8 pr-7 rounded-lg bg-[#0A1829] border border-[#243E61] hover:border-amber-400/70 focus:border-[#E8831A] focus:outline-none text-xs font-semibold text-white cursor-pointer max-w-[240px] sm:max-w-[320px] truncate transition-colors"
+                  className="w-full sm:w-auto h-8 pl-8 pr-7 rounded-lg bg-[#0A1829] border border-[#243E61] hover:border-amber-400/70 focus:border-[#E8831A] focus:outline-none text-xs font-semibold text-white cursor-pointer sm:max-w-[320px] truncate transition-colors"
                 >
                   {projects.map((p) => (
                     <option key={p.id} value={p.id} className="bg-[#0A1829] text-white">
@@ -756,7 +773,7 @@ export function AppShell({
         </div>
 
         {/* Active View Viewport */}
-        <main className="flex-1 p-4 lg:p-6 min-w-0 print:p-0">{children}</main>
+        <main className="flex-1 p-3 sm:p-4 lg:p-6 min-w-0 print:p-0">{children}</main>
       </div>
       <OfflineIndicator />
     </div>

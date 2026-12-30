@@ -1019,7 +1019,7 @@ export function MaterialsView({
       {/* Mode Switch & Filters */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 print:hidden">
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center p-1 rounded-lg bg-[#081322] border border-[#1B2F4A]">
+          <div className="inline-flex items-center p-1 rounded-lg bg-[#081322] border border-[#1B2F4A] max-w-full overflow-x-auto">
             <button
               type="button"
               onClick={() => setTab('inventory')}

@@ -1602,6 +1602,8 @@ export default function App() {
             items={activeEquipment}
             project={activeProject}
             workers={activeWorkers}
+            vendors={vendors}
+            readOnly={isReadOnly}
             onAddItem={(raw) => {
               if (!guardWrite('menambah peralatan')) return;
               const item = { ...ensureEntityId(raw, 'EQP'), projectId: activeProjectId };

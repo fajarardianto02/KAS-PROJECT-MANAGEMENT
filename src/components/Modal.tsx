@@ -51,7 +51,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-[2px] print:static print:inset-auto print:bg-white print:p-0 print:backdrop-blur-none"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/65 backdrop-blur-[2px] print:static print:inset-auto print:bg-white print:p-0 print:backdrop-blur-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="kas-modal-title"
@@ -66,26 +66,26 @@ export function Modal({
       }}
     >
       <div
-        className={`w-full ${maxWidth} kas-fade-in rounded-xl bg-[#0B1728] border border-[#233A59] shadow-2xl overflow-hidden print:max-w-none print:rounded-none print:bg-white print:border-0 print:shadow-none`}
+        className={`w-full ${maxWidth} max-h-[calc(100dvh-20px)] sm:max-h-[calc(100dvh-32px)] flex flex-col kas-fade-in rounded-xl bg-[#0B1728] border border-[#233A59] shadow-2xl overflow-hidden print:max-w-none print:max-h-none print:rounded-none print:bg-white print:border-0 print:shadow-none`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-[#1B2F4A] print:hidden">
-          <div>
-            <h3 id="kas-modal-title" className="text-base font-semibold text-white">
+        <div className="flex items-start justify-between gap-3 sm:gap-4 px-4 sm:px-5 py-3 sm:py-4 border-b border-[#1B2F4A] shrink-0 print:hidden">
+          <div className="min-w-0">
+            <h3 id="kas-modal-title" className="text-sm sm:text-base font-semibold text-white break-words">
               {title}
             </h3>
-            {subtitle && <p className="text-xs text-slate-400 mt-0.5">{subtitle}</p>}
+            {subtitle && <p className="text-xs text-slate-400 mt-0.5 break-words">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#13253E] transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#13253E] transition-colors cursor-pointer shrink-0"
             aria-label="Tutup dialog"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="px-5 py-4 max-h-[80vh] overflow-y-auto print:p-0 print:max-h-none print:overflow-visible">{children}</div>
+        <div className="flex-1 min-h-0 px-4 sm:px-5 py-3.5 sm:py-4 overflow-y-auto overscroll-contain print:p-0 print:max-h-none print:overflow-visible">{children}</div>
       </div>
     </div>
   );
