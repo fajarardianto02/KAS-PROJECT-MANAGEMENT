@@ -33,6 +33,7 @@ import {
   WorkCategory,
 } from '../../types';
 import { exportToCsv, formatNumberID, formatRupiah } from '../../utils/format';
+import { MATERIAL_REQUESTS_UPDATED_EVENT } from '../../utils/notifications';
 import { formatLongDateID, formatShortDateID, getTodayIsoWib } from '../../utils/workforce';
 import { CategorySelect } from '../CategorySelect';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -187,6 +188,7 @@ export function MaterialsView({
         setRequests(remote);
         try {
           window.localStorage.setItem(reqStorageKey, JSON.stringify(remote));
+          window.dispatchEvent(new CustomEvent(MATERIAL_REQUESTS_UPDATED_EVENT));
         } catch {
           // Abaikan kegagalan localStorage
         }
@@ -210,6 +212,7 @@ export function MaterialsView({
     setRequests(next);
     try {
       window.localStorage.setItem(reqStorageKey, JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent(MATERIAL_REQUESTS_UPDATED_EVENT));
     } catch {
       // Abaikan kegagalan localStorage
     }

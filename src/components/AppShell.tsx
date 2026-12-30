@@ -545,13 +545,15 @@ export function AppShell({
               >
                 <Bell className="w-[18px] h-[18px]" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-[#071323]" />
+                  <span className="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-[#110C04] text-[10px] font-bold flex items-center justify-center leading-none ring-2 ring-[#071323] tabular-nums">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
                 )}
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 top-[46px] w-[320px] max-w-[90vw] rounded-xl bg-[#0B182C] border border-[#243E61] shadow-2xl overflow-hidden z-40">
-                  <div className="px-4 py-3 border-b border-[#1A304E] flex items-center justify-between">
+                <div className="absolute right-0 top-[46px] w-[340px] max-w-[90vw] rounded-xl bg-[#0B182C] border border-[#243E61] shadow-2xl overflow-hidden z-40">
+                  <div className="px-4 py-3 border-b border-[#1A304E] flex items-center justify-between gap-2">
                     <span className="text-[13px] font-semibold text-white">
                       Notifikasi ({unreadCount} baru)
                     </span>
@@ -559,39 +561,68 @@ export function AppShell({
                       <button
                         type="button"
                         onClick={onMarkAllNotificationsRead}
-                        className="text-[11px] text-amber-400 hover:underline cursor-pointer"
+                        className="text-[11px] text-amber-400 hover:underline cursor-pointer whitespace-nowrap"
                       >
                         Tandai semua dibaca
                       </button>
                     )}
                   </div>
-                  <div className="max-h-[300px] overflow-y-auto divide-y divide-[#152842]">
-                    {notifications.map((n) => (
-                      <button
-                        key={n.id}
-                        type="button"
-                        onClick={() => {
-                          onMarkNotificationRead(n.id);
-                          setNotifOpen(false);
-                          onNavigate(n.targetRoute);
-                        }}
-                        className={`w-full px-4 py-3 text-left hover:bg-[#11233D] transition-colors cursor-pointer ${
-                          !n.dibaca ? 'bg-[#0F2038]/60' : ''
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="text-[12.5px] font-semibold text-white">
-                            {n.judul}
-                          </span>
-                          <span className="text-[10.5px] text-slate-400 whitespace-nowrap shrink-0">
-                            {n.waktu}
-                          </span>
-                        </div>
-                        <p className="text-[11.5px] text-slate-400 mt-1 leading-relaxed">
-                          {n.pesan}
+                  <div className="max-h-[340px] overflow-y-auto divide-y divide-[#152842]">
+                    {notifications.length === 0 ? (
+                      <div className="px-4 py-8 text-center">
+                        <Bell className="w-7 h-7 text-slate-600 mx-auto mb-2" />
+                        <p className="text-[12.5px] font-medium text-slate-300">
+                          Belum ada notifikasi
                         </p>
-                      </button>
-                    ))}
+                        <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                          Peringatan stok menipis, request material, PO, deadline, dan aktivitas baru akan muncul di sini.
+                        </p>
+                      </div>
+                    ) : (
+                      notifications.map((n) => {
+                        const dotCls =
+                          n.level === 'critical'
+                            ? 'bg-rose-400'
+                            : n.level === 'warning'
+                              ? 'bg-amber-400'
+                              : n.level === 'success'
+                                ? 'bg-emerald-400'
+                                : 'bg-sky-400';
+                        return (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => {
+                              onMarkNotificationRead(n.id);
+                              setNotifOpen(false);
+                              onNavigate(n.targetRoute);
+                            }}
+                            className={`w-full px-4 py-3 text-left hover:bg-[#11233D] transition-colors cursor-pointer ${
+                              !n.dibaca ? 'bg-[#0F2038]/70' : 'opacity-75'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="flex items-start gap-2 min-w-0">
+                                <span
+                                  className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                                    n.dibaca ? 'bg-slate-600' : dotCls
+                                  }`}
+                                />
+                                <span className={`text-[12.5px] leading-snug ${n.dibaca ? 'font-medium text-slate-300' : 'font-semibold text-white'}`}>
+                                  {n.judul}
+                                </span>
+                              </span>
+                              <span className="text-[10.5px] text-slate-400 whitespace-nowrap shrink-0 mt-0.5">
+                                {n.waktu}
+                              </span>
+                            </div>
+                            <p className="text-[11.5px] text-slate-400 mt-1 pl-4 leading-relaxed">
+                              {n.pesan}
+                            </p>
+                          </button>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               )}

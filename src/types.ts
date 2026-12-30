@@ -344,6 +344,7 @@ export interface NotificationItem {
   waktu: string;
   dibaca: boolean;
   targetRoute: NavRoute;
+  level?: 'critical' | 'warning' | 'info' | 'success';
 }
 
 export interface DeadlineItem {

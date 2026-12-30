@@ -52,7 +52,6 @@ import {
   INITIAL_FINANCE,
   INITIAL_MATERIALS,
   INITIAL_MILESTONES,
-  INITIAL_NOTIFICATIONS,
   INITIAL_PRICE_DATABASE,
   INITIAL_PROCUREMENT,
   INITIAL_PROGRESS_REPORTS,
@@ -93,6 +92,16 @@ import {
   Worker,
 } from './types';
 import { buildUserProfileFromEmail } from './utils/format';
+import {
+  buildActiveNotifications,
+  loadEventNotifications,
+  loadProjectMaterialRequestsFromStorage,
+  loadReadNotificationIds,
+  MATERIAL_REQUESTS_UPDATED_EVENT,
+  saveEventNotifications,
+  saveReadNotificationIds,
+  StoredEventNotification,
+} from './utils/notifications';
 import {
   getMonthKey,
   getTodayIsoWib,
@@ -194,7 +203,9 @@ export default function App() {
     }
     return [];
   });
-  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
+  const [notifSyncTick, setNotifSyncTick] = useState(0);
+  const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
+  const [eventNotifications, setEventNotifications] = useState<StoredEventNotification[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const notify = useCallback((title: string, type: ToastMessage['type'] = 'success') => {
@@ -532,6 +543,67 @@ export default function App() {
   const activeDeadlines = useMemo(() => deadlines.filter(matchesActiveProject), [deadlines, matchesActiveProject]);
   const activeActivities = useMemo(() => activities.filter(matchesActiveProject), [activities, matchesActiveProject]);
 
+  const notifUserKey = authUserId ?? currentUser.email ?? 'local';
+
+  useEffect(() => {
+    setReadNotifIds(loadReadNotificationIds(notifUserKey));
+  }, [notifUserKey]);
+
+  useEffect(() => {
+    setEventNotifications(loadEventNotifications(activeProjectId));
+  }, [activeProjectId]);
+
+  useEffect(() => {
+    const onUpdated = () => setNotifSyncTick((t) => t + 1);
+    window.addEventListener(MATERIAL_REQUESTS_UPDATED_EVENT, onUpdated);
+    window.addEventListener('storage', onUpdated);
+    return () => {
+      window.removeEventListener(MATERIAL_REQUESTS_UPDATED_EVENT, onUpdated);
+      window.removeEventListener('storage', onUpdated);
+    };
+  }, []);
+
+  const pushBellNotification = useCallback(
+    (
+      judul: string,
+      pesan: string,
+      targetRoute: NavRoute,
+      level: StoredEventNotification['level'] = 'info',
+    ) => {
+      const entry: StoredEventNotification = {
+        id: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        judul,
+        pesan,
+        createdAt: new Date().toISOString(),
+        targetRoute,
+        level,
+      };
+      setEventNotifications((prev) => {
+        const next = [entry, ...prev].slice(0, 25);
+        saveEventNotifications(activeProjectId, next);
+        return next;
+      });
+    },
+    [activeProjectId],
+  );
+
+  const handleMarkNotificationRead = useCallback(
+    (id: string) => {
+      setReadNotifIds((prev) => {
+        if (prev.includes(id)) return prev;
+        const next = [...prev, id];
+        saveReadNotificationIds(notifUserKey, next);
+        return next;
+      });
+    },
+    [notifUserKey],
+  );
+
+  const activeMaterialRequests = useMemo(() => {
+    void notifSyncTick;
+    return loadProjectMaterialRequestsFromStorage(activeProjectId);
+  }, [activeProjectId, notifSyncTick]);
+
   const ensureEntityId = <T extends { id: string }>(item: T, prefix: string): T => {
     if (isSupabaseConfigured && authUserId && !isUuid(item.id)) {
       return { ...item, id: createRecordId(prefix) };
@@ -815,6 +887,35 @@ export default function App() {
     }
     return getEffectiveAllowedRoutes(currentUserRole, currentUserAllowedRoutes);
   }, [authUserId, currentUserRole, currentUserAllowedRoutes]);
+
+  const notifications = useMemo(() => {
+    const allowedSet = new Set<NavRoute>(effectiveAllowedRoutes);
+    const readSet = new Set<string>(readNotifIds);
+    return buildActiveNotifications({
+      projectId: activeProjectId,
+      materials: activeMaterials,
+      materialRequests: activeMaterialRequests,
+      procurement: activeProcurement,
+      tasks: activeTasks,
+      deadlines: activeDeadlines,
+      equipment: activeEquipment,
+      finance: activeFinance,
+      eventNotifications,
+      readIds: readSet,
+    }).filter((n) => allowedSet.has(n.targetRoute));
+  }, [
+    effectiveAllowedRoutes,
+    readNotifIds,
+    activeProjectId,
+    activeMaterials,
+    activeMaterialRequests,
+    activeProcurement,
+    activeTasks,
+    activeDeadlines,
+    activeEquipment,
+    activeFinance,
+    eventNotifications,
+  ]);
 
   useEffect(() => {
     if (isAuthenticated && effectiveAllowedRoutes.length > 0 && !effectiveAllowedRoutes.includes(activeRoute)) {
@@ -1379,6 +1480,12 @@ export default function App() {
                 );
                 runRemote(dbSync.upsertProject(updatedProj, authUserId), 'progress proyek');
               }
+              pushBellNotification(
+                `Laporan Progress Minggu ke-${rep.mingguKe}`,
+                `Realisasi ${rep.actualPct}% (rencana ${rep.plannedPct}%) oleh ${rep.pelapor || currentUser.nama}.`,
+                'progress',
+                'success',
+              );
             }}
             onUpdateReport={(id, patch) => {
               if (!guardWrite('mengubah laporan progress')) return;
@@ -1478,6 +1585,12 @@ export default function App() {
               const po = { ...ensureEntityId(raw, 'PO'), projectId: activeProjectId };
               setProcurement((prev) => [po, ...prev]);
               runRemote(dbSync.upsertProcurementOrder(po, activeProjectId, authUserId), 'draft PO material');
+              pushBellNotification(
+                `Draft PO Dibuat: ${po.nomorPo}`,
+                `${po.item} (${po.jumlah}) menunggu tindak lanjut di Procurement.`,
+                'procurement',
+                'info',
+              );
             }}
             onNotify={notify}
           />
@@ -1522,6 +1635,12 @@ export default function App() {
               const po = { ...ensureEntityId(raw, 'PO'), projectId: activeProjectId };
               setProcurement((prev) => [po, ...prev]);
               runRemote(dbSync.upsertProcurementOrder(po, activeProjectId, authUserId), 'pengadaan PO');
+              pushBellNotification(
+                `PO Baru: ${po.nomorPo}`,
+                `${po.item} (${po.vendor}) — status ${po.status}.`,
+                'procurement',
+                po.status === 'Menunggu Persetujuan' ? 'warning' : 'info',
+              );
             }}
             onUpdateOrder={(id, patch) => {
               if (!guardWrite('mengubah PO')) return;
@@ -1584,6 +1703,12 @@ export default function App() {
               const entry = { ...ensureEntityId(raw, 'FIN'), projectId: activeProjectId };
               setFinance((prev) => [entry, ...prev]);
               runRemote(dbSync.upsertFinanceEntry(entry, activeProjectId, authUserId), 'transaksi keuangan');
+              pushBellNotification(
+                `Transaksi ${entry.tipe}: ${entry.referensi || entry.kategori}`,
+                `${entry.deskripsi} (${entry.status}).`,
+                'finance',
+                entry.status === 'Menunggu' ? 'warning' : 'success',
+              );
               return entry.id;
             }}
             onUpdateEntry={(id, patch) => {
@@ -1627,6 +1752,12 @@ export default function App() {
               const doc = { ...ensureEntityId(raw, 'DOC'), projectId: activeProjectId };
               setDocuments((prev) => [doc, ...prev]);
               runRemote(dbSync.upsertDocument(doc, activeProjectId, authUserId), 'dokumen');
+              pushBellNotification(
+                `Dokumen Diunggah: ${doc.nama}`,
+                `${doc.kategori} · oleh ${doc.pengunggah || currentUser.nama}.`,
+                'documents',
+                'info',
+              );
             }}
             onUpdateDocument={(id, patch) => {
               if (!guardWrite('mengubah dokumen')) return;
@@ -1691,12 +1822,15 @@ export default function App() {
         documents={activeDocuments}
         vendors={vendors}
         notifications={notifications}
-        onMarkNotificationRead={(id) =>
-          setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, dibaca: true } : n)))
-        }
-        onMarkAllNotificationsRead={() =>
-          setNotifications((prev) => prev.map((n) => ({ ...n, dibaca: true })))
-        }
+        onMarkNotificationRead={handleMarkNotificationRead}
+        onMarkAllNotificationsRead={() => {
+          const allIds = notifications.map((n) => n.id);
+          setReadNotifIds((prev) => {
+            const next = Array.from(new Set([...prev, ...allIds]));
+            saveReadNotificationIds(notifUserKey, next);
+            return next;
+          });
+        }}
       >
         {isCurrentRouteAllowed ? (
           renderContent()
