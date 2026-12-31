@@ -35,6 +35,7 @@ import { useWorkerCrud, WorkerCrudProps } from './ManpowerView';
 
 interface AttendanceViewProps extends WorkerCrudProps {
   attendanceLogs: AttendanceLog[];
+  projects?: Project[];
   project?: Project;
   onUpsertLog: (
     workerId: string,
@@ -42,6 +43,7 @@ interface AttendanceViewProps extends WorkerCrudProps {
     status: AttendanceState,
     lemburJam?: number,
     catatan?: string,
+    projectId?: string | null,
   ) => void;
   onBulkUpsertLogs: (
     entries: {
@@ -50,6 +52,7 @@ interface AttendanceViewProps extends WorkerCrudProps {
       status: Exclude<AttendanceState, 'Belum Absen'>;
       lemburJam: number;
       catatan?: string;
+      projectId?: string | null;
     }[],
   ) => void;
   onClearDateLogs: (tanggal: string) => void;
@@ -60,6 +63,7 @@ export function AttendanceView({
   attendanceLogs,
   categories,
   onAddCategory,
+  projects = [],
   project,
   onAddWorker,
   onUpdateWorker,
@@ -76,8 +80,22 @@ export function AttendanceView({
   const [search, setSearch] = useState('');
   const [divisiFilter, setDivisiFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | AttendanceState>('ALL');
+  const [projectFilter, setProjectFilter] = useState<string>('ALL');
+  const [defaultAssignProjectId, setDefaultAssignProjectId] = useState<string>(project?.id ?? '');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [copiedWa, setCopiedWa] = useState(false);
+
+  const projectById = useMemo(() => {
+    const map = new Map<string, Project>();
+    for (const p of projects) map.set(p.id, p);
+    return map;
+  }, [projects]);
+
+  const getProjectLabel = (pid?: string | null) => {
+    if (!pid) return 'Umum / Belum Ditentukan';
+    const found = projectById.get(pid);
+    return found ? `${found.kode} — ${found.nama}` : 'Proyek Tidak Ditemukan';
+  };
 
   const crud = useWorkerCrud({
     workers,
@@ -115,6 +133,7 @@ export function AttendanceView({
     status: AttendanceState;
     lemburJam: number;
     catatan: string;
+    projectId: string | null;
     hasExplicitLog: boolean;
   } => {
     const found = logIndex.get(`${worker.id}|${date}`);
@@ -123,6 +142,7 @@ export function AttendanceView({
         status: found.status,
         lemburJam: Number(found.lemburJam) || 0,
         catatan: found.catatan ?? '',
+        projectId: found.projectId ?? null,
         hasExplicitLog: true,
       };
     }
@@ -132,6 +152,7 @@ export function AttendanceView({
         status: worker.statusKehadiran,
         lemburJam: 0,
         catatan: '',
+        projectId: null,
         hasExplicitLog: false,
       };
     }
@@ -139,8 +160,15 @@ export function AttendanceView({
       status: 'Belum Absen',
       lemburJam: 0,
       catatan: '',
+      projectId: null,
       hasExplicitLog: false,
     };
+  };
+
+  const logMatchesProjectFilter = (pid?: string | null) => {
+    if (projectFilter === 'ALL') return true;
+    if (projectFilter === 'UNASSIGNED') return !pid;
+    return pid === projectFilter;
   };
 
   const filteredWorkers = useMemo(() => {
@@ -149,15 +177,23 @@ export function AttendanceView({
       const matchDiv = divisiFilter === 'ALL' || w.divisi === divisiFilter;
       const dayLog = getWorkerDayLog(w, selectedDate);
       const matchStatus = mode === 'matrix' || statusFilter === 'ALL' || dayLog.status === statusFilter;
+      const matchProject =
+        mode === 'matrix'
+          ? projectFilter === 'ALL' ||
+            getDaysInMonth(selectedMonth).some((d) => {
+              const lg = logIndex.get(`${w.id}|${d.iso}`);
+              return lg && logMatchesProjectFilter(lg.projectId ?? null);
+            })
+          : logMatchesProjectFilter(dayLog.projectId);
       const matchQ =
         !q ||
         w.nama.toLowerCase().includes(q) ||
         w.jabatan.toLowerCase().includes(q) ||
         w.nip.toLowerCase().includes(q);
-      return matchDiv && matchStatus && matchQ;
+      return matchDiv && matchStatus && matchProject && matchQ;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workers, divisiFilter, statusFilter, search, selectedDate, mode, logIndex, todayIso]);
+  }, [workers, divisiFilter, statusFilter, projectFilter, search, selectedDate, selectedMonth, mode, logIndex, todayIso]);
 
   const dailySummary = useMemo(() => {
     let hadir = 0;
@@ -168,6 +204,7 @@ export function AttendanceView({
     let estimasiUpah = 0;
     for (const w of workers) {
       const day = getWorkerDayLog(w, selectedDate);
+      if (projectFilter !== 'ALL' && !logMatchesProjectFilter(day.projectId)) continue;
       if (day.status === 'Hadir') {
         hadir += 1;
         totalLembur += day.lemburJam;
@@ -180,7 +217,7 @@ export function AttendanceView({
     }
     return { hadir, izin, alpha, belum, totalLembur, estimasiUpah };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workers, selectedDate, logIndex, todayIso]);
+  }, [workers, selectedDate, projectFilter, logIndex, todayIso]);
 
   const monthDays = useMemo(() => getDaysInMonth(selectedMonth), [selectedMonth]);
 
@@ -194,10 +231,14 @@ export function AttendanceView({
         status: 'Hadir' as const,
         lemburJam: existing ? Number(existing.lemburJam) || 0 : 0,
         catatan: existing?.catatan ?? '',
+        projectId: existing?.projectId ?? (defaultAssignProjectId || null),
       };
     });
     onBulkUpsertLogs(entries);
-    onNotify(`Seluruh ${workers.length} personel ditandai Hadir pada ${formatLongDateID(selectedDate)}.`);
+    const assignNote = defaultAssignProjectId
+      ? ` (default: ${projectById.get(defaultAssignProjectId)?.kode ?? 'Proyek'})`
+      : '';
+    onNotify(`Seluruh ${workers.length} personel ditandai Hadir pada ${formatLongDateID(selectedDate)}${assignNote}.`);
   };
 
   const handleCopyFromYesterday = () => {
@@ -208,6 +249,7 @@ export function AttendanceView({
       status: Exclude<AttendanceState, 'Belum Absen'>;
       lemburJam: number;
       catatan?: string;
+      projectId?: string | null;
     }[] = [];
     for (const w of workers) {
       const prev = logIndex.get(`${w.id}|${yesterday}`);
@@ -218,6 +260,7 @@ export function AttendanceView({
           status: prev.status,
           lemburJam: 0,
           catatan: '',
+          projectId: prev.projectId ?? null,
         });
       }
     }
@@ -226,12 +269,18 @@ export function AttendanceView({
       return;
     }
     onBulkUpsertLogs(entries);
-    onNotify(`${entries.length} status absensi disalin dari ${formatLongDateID(yesterday)}.`);
+    onNotify(`${entries.length} status & penempatan proyek disalin dari ${formatLongDateID(yesterday)}.`);
   };
 
   const handleCopyWaSummary = () => {
+    const scopeLabel =
+      projectFilter === 'ALL'
+        ? 'SEMUA PROYEK'
+        : projectFilter === 'UNASSIGNED'
+          ? 'UMUM / BELUM DITENTUKAN'
+          : (projectById.get(projectFilter)?.nama ?? 'PROYEK').toUpperCase();
     const lines = [
-      `*ABSENSI HARIAN — ${project?.nama ?? 'PROYEK'}*`,
+      `*ABSENSI HARIAN — ${scopeLabel}*`,
       `Tanggal: ${formatLongDateID(selectedDate)}`,
       `Total Personel: ${workers.length}`,
       `• Hadir: ${dailySummary.hadir} org`,
@@ -241,9 +290,39 @@ export function AttendanceView({
       `Total Lembur: ${formatNumberID(dailySummary.totalLembur, 1)} jam`,
       `Est. Upah Hari Ini: ${formatRupiah(dailySummary.estimasiUpah)}`,
     ];
-    const izinNames = workers.filter((w) => getWorkerDayLog(w, selectedDate).status === 'Izin').map((w) => w.nama);
-    const alphaNames = workers.filter((w) => getWorkerDayLog(w, selectedDate).status === 'Alpha').map((w) => w.nama);
-    if (izinNames.length > 0) lines.push(`Izin: ${izinNames.join(', ')}`);
+
+    // Distribusi Hadir per proyek
+    const byProj = new Map<string, number>();
+    for (const w of workers) {
+      const day = getWorkerDayLog(w, selectedDate);
+      if (day.status !== 'Hadir' || !logMatchesProjectFilter(day.projectId)) continue;
+      const key = day.projectId ?? '__UNASSIGNED__';
+      byProj.set(key, (byProj.get(key) ?? 0) + 1);
+    }
+    if (byProj.size > 0) {
+      lines.push('', '*Sebaran Hadir per Proyek:*');
+      for (const [k, cnt] of byProj.entries()) {
+        const label =
+          k === '__UNASSIGNED__'
+            ? 'Umum / Belum Ditentukan'
+            : (projectById.get(k)?.nama ?? 'Proyek');
+        lines.push(`• ${label}: ${cnt} org`);
+      }
+    }
+
+    const izinNames = workers
+      .filter((w) => {
+        const d = getWorkerDayLog(w, selectedDate);
+        return d.status === 'Izin' && logMatchesProjectFilter(d.projectId);
+      })
+      .map((w) => w.nama);
+    const alphaNames = workers
+      .filter((w) => {
+        const d = getWorkerDayLog(w, selectedDate);
+        return d.status === 'Alpha' && logMatchesProjectFilter(d.projectId);
+      })
+      .map((w) => w.nama);
+    if (izinNames.length > 0) lines.push('', `Izin: ${izinNames.join(', ')}`);
     if (alphaNames.length > 0) lines.push(`Alpha: ${alphaNames.join(', ')}`);
     lines.push('— CV Kurnia Agung Sentosa');
     navigator.clipboard?.writeText(lines.join('\n')).catch(() => undefined);
@@ -253,15 +332,28 @@ export function AttendanceView({
   };
 
   const handleCycleMatrixCell = (worker: Worker, isoDate: string) => {
-    const cur = logIndex.get(`${worker.id}|${isoDate}`)?.status;
+    const existing = logIndex.get(`${worker.id}|${isoDate}`);
+    const cur = existing?.status;
     let next: AttendanceState = 'Hadir';
     if (!cur) next = 'Hadir';
     else if (cur === 'Hadir') next = 'Izin';
     else if (cur === 'Izin') next = 'Alpha';
     else next = 'Belum Absen';
-    const existingOt = logIndex.get(`${worker.id}|${isoDate}`)?.lemburJam ?? 0;
-    const existingNote = logIndex.get(`${worker.id}|${isoDate}`)?.catatan ?? '';
-    onUpsertLog(worker.id, isoDate, next, next === 'Hadir' ? existingOt : 0, existingNote);
+    const existingOt = existing?.lemburJam ?? 0;
+    const existingNote = existing?.catatan ?? '';
+    const nextProjectId =
+      existing?.projectId ??
+      (projectFilter !== 'ALL' && projectFilter !== 'UNASSIGNED'
+        ? projectFilter
+        : defaultAssignProjectId || null);
+    onUpsertLog(
+      worker.id,
+      isoDate,
+      next,
+      next === 'Hadir' ? existingOt : 0,
+      existingNote,
+      nextProjectId,
+    );
   };
 
   const handleExportMatrixExcel = () => {
@@ -277,18 +369,20 @@ export function AttendanceView({
       'Lembur (Jam)',
       '% Hadir',
     ];
-    const rows = workers.map((w) => {
+    const rows = filteredWorkers.map((w) => {
       let h = 0;
       let i = 0;
       let a = 0;
       let ot = 0;
       const dayCells = monthDays.map((d) => {
         const lg = logIndex.get(`${w.id}|${d.iso}`);
-        if (!lg) return '';
+        if (!lg || !logMatchesProjectFilter(lg.projectId ?? null)) return '';
         ot += Number(lg.lemburJam) || 0;
+        const pCode = lg.projectId ? projectById.get(lg.projectId)?.kode : '';
+        const suffix = pCode ? `(${pCode})` : '';
         if (lg.status === 'Hadir') {
           h += 1;
-          return 'H';
+          return projectFilter === 'ALL' && suffix ? `H${suffix}` : 'H';
         }
         if (lg.status === 'Izin') {
           i += 1;
@@ -305,8 +399,14 @@ export function AttendanceView({
       return [w.nip, w.nama, w.jabatan, w.divisi, ...dayCells, h, i, a, ot, `${pct}%`];
     });
     const wb = XLSX.utils.book_new();
+    const filterTitle =
+      projectFilter === 'ALL'
+        ? 'SEMUA PROYEK'
+        : projectFilter === 'UNASSIGNED'
+          ? 'UMUM / BELUM DITENTUKAN'
+          : (projectById.get(projectFilter)?.nama ?? 'PROYEK').toUpperCase();
     const ws = XLSX.utils.aoa_to_sheet([
-      [`REKAP ABSENSI BULANAN — ${project?.nama ?? 'CV KURNIA AGUNG SENTOSA'}`],
+      [`REKAP ABSENSI BULANAN — ${filterTitle}`],
       [`Bulan: ${formatMonthLabelID(selectedMonth)}`],
       [],
       headers,
@@ -317,7 +417,7 @@ export function AttendanceView({
       { wch: 24 },
       { wch: 18 },
       { wch: 14 },
-      ...monthDays.map(() => ({ wch: 3.5 })),
+      ...monthDays.map(() => ({ wch: 7 })),
       { wch: 9 },
       { wch: 8 },
       { wch: 8 },
@@ -325,10 +425,22 @@ export function AttendanceView({
       { wch: 9 },
     ];
     XLSX.utils.book_append_sheet(wb, ws, `Absensi ${selectedMonth}`);
-    const label = (project?.kode || 'Proyek').replace(/\s+/g, '-');
+    const label =
+      projectFilter === 'ALL'
+        ? 'Semua-Proyek'
+        : projectFilter === 'UNASSIGNED'
+          ? 'Umum'
+          : (projectById.get(projectFilter)?.kode || 'Proyek').replace(/\s+/g, '-');
     XLSX.writeFile(wb, `Rekap-Absensi-${label}-${selectedMonth}.xlsx`);
     onNotify(`Rekap absensi Excel (${formatMonthLabelID(selectedMonth)}) diunduh.`);
   };
+
+  const scopePrintLabel =
+    projectFilter === 'ALL'
+      ? 'Semua Proyek'
+      : projectFilter === 'UNASSIGNED'
+        ? 'Umum / Belum Ditentukan'
+        : getProjectLabel(projectFilter);
 
   return (
     <div className="space-y-5 kas-fade-in">
@@ -343,12 +455,12 @@ export function AttendanceView({
                 : `DAFTAR ABSENSI HARIAN — ${formatLongDateID(selectedDate).toUpperCase()}`}
             </div>
             <div className="text-xs mt-0.5">
-              Proyek: {project?.nama ?? '-'} {project?.lokasi ? `(${project.lokasi})` : ''}
+              Cakupan Proyek: {scopePrintLabel}
             </div>
           </div>
           <div className="text-right text-xs">
-            <div>Total Personel: {workers.length} orang</div>
-            <div>Kode Proyek: {project?.kode ?? '-'}</div>
+            <div>Total Personel: {filteredWorkers.length} orang</div>
+            <div>Lintas Proyek</div>
           </div>
         </div>
       </div>
@@ -358,7 +470,7 @@ export function AttendanceView({
         <div>
           <h1 className="font-display font-bold text-2xl text-white">Absensi Tenaga Kerja (Attendance)</h1>
           <p className="text-sm text-slate-400 mt-1">
-            Catat kehadiran harian, jam lembur, dan pantau matriks bulanan yang langsung terhubung ke Payroll.
+            Absensi lintas proyek — pilih proyek penempatan setiap personel langsung saat mengisi kehadiran harian.
           </p>
         </div>
 
@@ -447,7 +559,7 @@ export function AttendanceView({
                 type="button"
                 onClick={handleCopyFromYesterday}
                 className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#243E61] bg-[#0B1728] text-xs font-medium text-slate-200 hover:border-sky-400/60 cursor-pointer whitespace-nowrap shrink-0"
-                title="Salin status hadir/izin/alpha dari hari sebelumnya"
+                title="Salin status hadir/izin/alpha & penempatan proyek dari hari sebelumnya"
               >
                 <Copy className="w-3.5 h-3.5" /> Salin Kemarin
               </button>
@@ -466,6 +578,20 @@ export function AttendanceView({
               >
                 <RotateCcw className="w-3.5 h-3.5" /> Reset
               </button>
+              <select
+                value={defaultAssignProjectId}
+                onChange={(e) => setDefaultAssignProjectId(e.target.value)}
+                title="Proyek default saat menandai Hadir / Semua Hadir"
+                aria-label="Proyek default absensi"
+                className="h-9 px-2.5 rounded-lg bg-[#081322] border border-[#1E3552] text-xs text-amber-300 max-w-[190px] focus:outline-none focus:border-[#E8831A]"
+              >
+                <option value="" className="bg-[#081526] text-slate-300">Default: Umum / Bebas</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id} className="bg-[#081526] text-white">
+                    {p.kode} — {p.nama}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 onClick={handleMarkAllHadir}
@@ -532,6 +658,19 @@ export function AttendanceView({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
+                value={projectFilter}
+                onChange={(e) => setProjectFilter(e.target.value)}
+                className="h-9 px-3 rounded-lg bg-[#0A1829] border border-[#1E3552] text-xs text-slate-200 focus:outline-none focus:border-[#E8831A] max-w-[220px]"
+              >
+                <option value="ALL" className="bg-[#081526]">Semua Proyek</option>
+                <option value="UNASSIGNED" className="bg-[#081526]">Umum / Belum Ditentukan</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id} className="bg-[#081526]">
+                    {p.kode} — {p.nama}
+                  </option>
+                ))}
+              </select>
+              <select
                 value={divisiFilter}
                 onChange={(e) => setDivisiFilter(e.target.value)}
                 className="h-9 px-3 rounded-lg bg-[#0A1829] border border-[#1E3552] text-xs text-slate-200 focus:outline-none focus:border-[#E8831A]"
@@ -558,15 +697,16 @@ export function AttendanceView({
           {/* Daily Table */}
           <div className="kas-card rounded-xl overflow-hidden print:border print:border-black print:bg-white">
             <div className="overflow-x-auto max-h-[540px] print:max-h-none">
-              <table className="w-full text-left border-collapse min-w-[900px] text-[12.5px] print:text-black">
+              <table className="w-full text-left border-collapse min-w-[1060px] text-[12.5px] print:text-black">
                 <thead className="sticky top-0 bg-[#081424] z-10 print:bg-slate-200">
                   <tr className="border-b border-[#1B2F4A] text-[11.5px] font-medium text-slate-400 print:border-black print:text-black">
                     <th className="py-3 px-4 w-28">NIP</th>
                     <th className="py-3 px-4">Personel</th>
                     <th className="py-3 px-4">Divisi</th>
+                    <th className="py-3 px-4 min-w-[190px]">Proyek Penempatan</th>
                     <th className="py-3 px-4 text-center w-56">Status Kehadiran</th>
-                    <th className="py-3 px-4 text-right w-28">Lembur (Jam)</th>
-                    <th className="py-3 px-4 min-w-[180px]">Catatan Lapangan</th>
+                    <th className="py-3 px-4 text-right w-24">Lembur</th>
+                    <th className="py-3 px-4 min-w-[170px]">Catatan Lapangan</th>
                     <th className="py-3 px-4 text-right w-32">Est. Upah</th>
                   </tr>
                 </thead>
@@ -577,6 +717,7 @@ export function AttendanceView({
                     const dailyEq = getWorkerDailyEquivalent(w);
                     const otRate = computeOvertimeRate(dailyEq, 'auto', 1.5, 0);
                     const dailyPay = day.status === 'Hadir' ? dailyEq + day.lemburJam * otRate : 0;
+                    const assignedProject = day.projectId ? projectById.get(day.projectId) : null;
                     return (
                       <tr key={w.id} className="hover:bg-[#102038] transition-colors">
                         <td className="py-2.5 px-4 font-mono text-xs text-slate-400 print:text-black">{w.nip}</td>
@@ -590,6 +731,34 @@ export function AttendanceView({
                           </div>
                         </td>
                         <td className="py-2.5 px-4 text-slate-300 print:text-black">{w.divisi}</td>
+                        <td className="py-2.5 px-4">
+                          <select
+                            value={day.projectId ?? ''}
+                            onChange={(e) => {
+                              const nextPid = e.target.value || null;
+                              onUpsertLog(
+                                w.id,
+                                selectedDate,
+                                day.status === 'Belum Absen' ? 'Hadir' : day.status,
+                                day.lemburJam,
+                                day.catatan,
+                                nextPid,
+                              );
+                            }}
+                            aria-label={`Proyek penempatan ${w.nama}`}
+                            className="w-full h-8 px-2 rounded-md bg-[#081322] border border-[#1E3552] text-xs text-amber-200 focus:outline-none focus:border-[#E8831A] print:hidden"
+                          >
+                            <option value="" className="bg-[#081526] text-slate-300">— Belum Ditentukan —</option>
+                            {projects.map((p) => (
+                              <option key={p.id} value={p.id} className="bg-[#081526] text-white">
+                                {p.kode} — {p.nama}
+                              </option>
+                            ))}
+                          </select>
+                          <span className="hidden print:inline text-xs">
+                            {assignedProject ? `${assignedProject.kode} — ${assignedProject.nama}` : '-'}
+                          </span>
+                        </td>
                         <td className="py-2.5 px-4 text-center">
                           <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#081322] border border-[#1B2F4A] print:hidden">
                             {(['Hadir', 'Izin', 'Alpha'] as const).map((st) => {
@@ -611,6 +780,7 @@ export function AttendanceView({
                                       active ? 'Belum Absen' : st,
                                       st === 'Hadir' ? day.lemburJam : 0,
                                       day.catatan,
+                                      day.projectId ?? (defaultAssignProjectId || null),
                                     )
                                   }
                                   className={`px-2.5 py-1 rounded-md text-[11.5px] cursor-pointer transition-colors ${
@@ -634,7 +804,14 @@ export function AttendanceView({
                             value={day.status === 'Hadir' ? day.lemburJam : 0}
                             onChange={(e) => {
                               const val = Math.max(0, Math.min(16, Number(e.target.value) || 0));
-                              onUpsertLog(w.id, selectedDate, 'Hadir', val, day.catatan);
+                              onUpsertLog(
+                                w.id,
+                                selectedDate,
+                                'Hadir',
+                                val,
+                                day.catatan,
+                                day.projectId ?? (defaultAssignProjectId || null),
+                              );
                             }}
                             className="w-20 h-8 px-2 text-right rounded-md bg-[#081322] border border-[#1E3552] font-mono text-xs text-white tabular-nums disabled:opacity-35 focus:outline-none focus:border-[#E8831A] print:border-0 print:bg-transparent print:text-black"
                             aria-label={`Jam lembur ${w.nama}`}
@@ -656,6 +833,7 @@ export function AttendanceView({
                                 day.status === 'Belum Absen' ? 'Hadir' : day.status,
                                 day.lemburJam,
                                 nextNote,
+                                day.projectId ?? (defaultAssignProjectId || null),
                               );
                             }}
                             onKeyDown={(e) => {
@@ -672,7 +850,7 @@ export function AttendanceView({
                   })}
                   {filteredWorkers.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-10 text-center text-slate-400 text-xs">
+                      <td colSpan={8} className="py-10 text-center text-slate-400 text-xs">
                         Tidak ada personel yang sesuai filter.
                       </td>
                     </tr>
@@ -749,16 +927,31 @@ export function AttendanceView({
                 className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#0A1829] border border-[#1E3552] text-[13px] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#E8831A]"
               />
             </div>
-            <select
-              value={divisiFilter}
-              onChange={(e) => setDivisiFilter(e.target.value)}
-              className="h-9 px-3 rounded-lg bg-[#0A1829] border border-[#1E3552] text-xs text-slate-200 focus:outline-none focus:border-[#E8831A]"
-            >
-              <option value="ALL" className="bg-[#081526]">Semua Divisi</option>
-              {divisiOptions.map((d) => (
-                <option key={d} value={d} className="bg-[#081526]">{d}</option>
-              ))}
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={projectFilter}
+                onChange={(e) => setProjectFilter(e.target.value)}
+                className="h-9 px-3 rounded-lg bg-[#0A1829] border border-[#1E3552] text-xs text-slate-200 focus:outline-none focus:border-[#E8831A] max-w-[220px]"
+              >
+                <option value="ALL" className="bg-[#081526]">Semua Proyek</option>
+                <option value="UNASSIGNED" className="bg-[#081526]">Umum / Belum Ditentukan</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id} className="bg-[#081526]">
+                    {p.kode} — {p.nama}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={divisiFilter}
+                onChange={(e) => setDivisiFilter(e.target.value)}
+                className="h-9 px-3 rounded-lg bg-[#0A1829] border border-[#1E3552] text-xs text-slate-200 focus:outline-none focus:border-[#E8831A]"
+              >
+                <option value="ALL" className="bg-[#081526]">Semua Divisi</option>
+                {divisiOptions.map((d) => (
+                  <option key={d} value={d} className="bg-[#081526]">{d}</option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="kas-card rounded-xl overflow-hidden print:border print:border-black print:bg-white">
@@ -795,7 +988,7 @@ export function AttendanceView({
                     let ot = 0;
                     for (const d of monthDays) {
                       const lg = logIndex.get(`${w.id}|${d.iso}`);
-                      if (!lg) continue;
+                      if (!lg || !logMatchesProjectFilter(lg.projectId ?? null)) continue;
                       ot += Number(lg.lemburJam) || 0;
                       if (lg.status === 'Hadir') h += 1;
                       else if (lg.status === 'Izin') i += 1;
@@ -813,8 +1006,10 @@ export function AttendanceView({
                           </div>
                         </td>
                         {monthDays.map((d) => {
-                          const lg = logIndex.get(`${w.id}|${d.iso}`);
+                          const rawLg = logIndex.get(`${w.id}|${d.iso}`);
+                          const lg = rawLg && logMatchesProjectFilter(rawLg.projectId ?? null) ? rawLg : undefined;
                           const code = lg?.status === 'Hadir' ? 'H' : lg?.status === 'Izin' ? 'I' : lg?.status === 'Alpha' ? 'A' : '';
+                          const projLabel = lg?.projectId ? projectById.get(lg.projectId)?.kode : '';
                           const cellClass =
                             code === 'H'
                               ? 'bg-emerald-500/20 text-emerald-300 font-bold print:text-black print:bg-emerald-100'
@@ -833,7 +1028,7 @@ export function AttendanceView({
                               <button
                                 type="button"
                                 onClick={() => handleCycleMatrixCell(w, d.iso)}
-                                title={`${w.nama} — ${formatLongDateID(d.iso)}${lg?.lemburJam ? ` (OT: ${lg.lemburJam} jam)` : ''}. Klik untuk ubah.`}
+                                title={`${w.nama} — ${formatLongDateID(d.iso)}${projLabel ? ` · Proyek: ${projLabel}` : ''}${lg?.lemburJam ? ` (OT: ${lg.lemburJam} jam)` : ''}. Klik untuk ubah.`}
                                 className={`w-full h-9 flex items-center justify-center cursor-pointer transition-colors relative ${cellClass}`}
                               >
                                 {code || '·'}

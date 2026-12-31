@@ -824,7 +824,7 @@ export const dbSync = {
     if (!client || valid.length === 0) return;
     const payload = valid.map((item) => ({
       id: isUuid(item.id) ? item.id : createRecordId('ATLOG'),
-      project_id: normalizeProjectId(projectId),
+      project_id: normalizeProjectId(item.projectId ?? projectId),
       manpower_id: item.manpowerId,
       tanggal: safeDateOrToday(item.tanggal),
       status: item.status,

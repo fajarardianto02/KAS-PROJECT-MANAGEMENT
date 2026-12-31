@@ -473,9 +473,8 @@ export function ManpowerView({
   };
 
   const handleExportCsv = () => {
-    const label = (project?.kode || 'Proyek').replace(/\s+/g, '-');
     exportToCsv(
-      `Manpower-${label}.csv`,
+      'Manpower-Global-KAS.csv',
       ['NIP', 'Nama', 'Jabatan', 'Divisi', 'Skema Upah', 'Upah Harian', 'Gaji Bulanan', 'Hari Kerja Bulan Ini', 'Jam Lembur', 'Telepon', 'Status Hari Ini'],
       filtered.map((w) => {
         const tp = getWorkerWageType(w);
@@ -505,7 +504,7 @@ export function ManpowerView({
             Manpower &amp; Tenaga Kerja
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Kelola personel{project ? ` untuk ${project.nama}` : ''}, komposisi divisi, tarif upah harian, dan kontak lapangan.
+            Database tenaga kerja terpusat (tidak terikat pada proyek tertentu), divisi, tarif upah, dan kontak lapangan.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">

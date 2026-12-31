@@ -529,12 +529,9 @@ export default function App() {
   const activeMilestones = useMemo(() => milestones.filter(matchesActiveProject), [milestones, matchesActiveProject]);
   const activeTasks = useMemo(() => tasks.filter(matchesActiveProject), [tasks, matchesActiveProject]);
   const activeProgressReports = useMemo(() => progressReports.filter(matchesActiveProject), [progressReports, matchesActiveProject]);
-  const activeWorkers = useMemo(() => workers.filter(matchesActiveProject), [workers, matchesActiveProject]);
-  const activeWorkerIdSet = useMemo(() => new Set(activeWorkers.map((w) => w.id)), [activeWorkers]);
-  const activeAttendanceLogs = useMemo(
-    () => attendanceLogs.filter((l) => activeWorkerIdSet.has(l.manpowerId)),
-    [attendanceLogs, activeWorkerIdSet],
-  );
+  // Manpower & Attendance bersifat global (lintas proyek); penempatan proyek dipilih saat mengisi absensi
+  const activeWorkers = workers;
+  const activeAttendanceLogs = attendanceLogs;
   const activeMaterials = useMemo(() => materials.filter(matchesActiveProject), [materials, matchesActiveProject]);
   const activeEquipment = useMemo(() => equipment.filter(matchesActiveProject), [equipment, matchesActiveProject]);
   const activeProcurement = useMemo(() => procurement.filter(matchesActiveProject), [procurement, matchesActiveProject]);
@@ -1038,7 +1035,7 @@ export default function App() {
 
     if (isSupabaseConfigured && authUserId) {
       for (const uw of updatedWorkers) {
-        runRemote(dbSync.upsertWorker(uw, uw.projectId ?? activeProjectId, authUserId), 'sinkronisasi rekap absensi');
+        runRemote(dbSync.upsertWorker(uw, uw.projectId ?? null, authUserId), 'sinkronisasi rekap absensi');
       }
     }
   };
@@ -1049,10 +1046,9 @@ export default function App() {
     status: AttendanceState,
     lemburJam = 0,
     catatan = '',
+    projectId?: string | null,
   ) => {
     if (!guardWrite('mengubah absensi')) return;
-    const worker = workers.find((w) => w.id === workerId);
-    const targetProjectId = worker?.projectId ?? activeProjectId;
     const cleanOt = status === 'Hadir' ? Math.max(0, Number(lemburJam) || 0) : 0;
 
     if (status === 'Belum Absen') {
@@ -1067,11 +1063,13 @@ export default function App() {
     }
 
     const existing = attendanceLogs.find((l) => l.manpowerId === workerId && l.tanggal === tanggal);
+    const resolvedProjectId =
+      projectId !== undefined ? projectId || null : (existing?.projectId ?? null);
     const entry: AttendanceLog = existing
-      ? { ...existing, status, lemburJam: cleanOt, catatan }
+      ? { ...existing, projectId: resolvedProjectId, status, lemburJam: cleanOt, catatan }
       : {
           id: createRecordId('ATLOG'),
-          projectId: targetProjectId,
+          projectId: resolvedProjectId,
           manpowerId: workerId,
           tanggal,
           status,
@@ -1083,7 +1081,7 @@ export default function App() {
       : [entry, ...attendanceLogs];
     setAttendanceLogs(nextLogs);
     persistLocalAttendanceLogs(nextLogs);
-    runRemote(dbSync.upsertAttendanceLog(entry, targetProjectId, authUserId), 'log absensi');
+    runRemote(dbSync.upsertAttendanceLog(entry, resolvedProjectId, authUserId), 'log absensi');
     syncWorkersFromLogs(new Set([workerId]), nextLogs, tanggal);
   };
 
@@ -1094,6 +1092,7 @@ export default function App() {
       status: Exclude<AttendanceState, 'Belum Absen'>;
       lemburJam: number;
       catatan?: string;
+      projectId?: string | null;
     }[],
   ) => {
     if (!guardWrite('mengubah absensi massal')) return;
@@ -1108,17 +1107,19 @@ export default function App() {
     for (const e of entries) {
       const key = `${e.workerId}|${e.tanggal}`;
       const existing = byKey.get(key);
-      const worker = workers.find((w) => w.id === e.workerId);
+      const resolvedProjectId =
+        e.projectId !== undefined ? e.projectId || null : (existing?.projectId ?? null);
       const record: AttendanceLog = existing
         ? {
             ...existing,
+            projectId: resolvedProjectId,
             status: e.status,
             lemburJam: e.status === 'Hadir' ? Math.max(0, Number(e.lemburJam) || 0) : 0,
             catatan: e.catatan ?? existing.catatan ?? '',
           }
         : {
             id: createRecordId('ATLOG'),
-            projectId: worker?.projectId ?? activeProjectId,
+            projectId: resolvedProjectId,
             manpowerId: e.workerId,
             tanggal: e.tanggal,
             status: e.status,
@@ -1132,13 +1133,13 @@ export default function App() {
     const nextLogs = Array.from(byKey.values());
     setAttendanceLogs(nextLogs);
     persistLocalAttendanceLogs(nextLogs);
-    runRemote(dbSync.bulkUpsertAttendanceLogs(upserts, activeProjectId, authUserId), 'absensi massal');
+    runRemote(dbSync.bulkUpsertAttendanceLogs(upserts, null, authUserId), 'absensi massal');
     syncWorkersFromLogs(affectedIds, nextLogs, tanggal);
   };
 
   const handleClearAttendanceDate = (tanggal: string) => {
     if (!guardWrite('mereset absensi')) return;
-    const ids = activeWorkers.map((w) => w.id);
+    const ids = workers.map((w) => w.id);
     const idSet = new Set(ids);
     const nextLogs = attendanceLogs.filter((l) => !(idSet.has(l.manpowerId) && l.tanggal === tanggal));
     setAttendanceLogs(nextLogs);
@@ -1154,13 +1155,13 @@ export default function App() {
     project: activeProject,
     onAddWorker: (raw: Worker) => {
       if (!guardWrite('menambah data personel')) return;
-      const w = { ...ensureEntityId(raw, 'WRK'), projectId: activeProjectId };
+      const w = { ...ensureEntityId(raw, 'WRK'), projectId: null };
       saveWorkerWageConfig(w.id, {
         tipeUpah: w.tipeUpah === 'Bulanan' ? 'Bulanan' : 'Harian',
         upahBulanan: w.tipeUpah === 'Bulanan' ? Math.max(0, Math.round(w.upahBulanan ?? 0)) : 0,
       });
       setWorkers((prev) => [w, ...prev]);
-      runRemote(dbSync.upsertWorker(w, activeProjectId, authUserId), 'tenaga kerja');
+      runRemote(dbSync.upsertWorker(w, null, authUserId), 'tenaga kerja');
     },
     onUpdateWorker: (id: string, patch: Partial<Worker>) => {
       if (!guardWrite('mengubah data personel')) return;
@@ -1172,7 +1173,7 @@ export default function App() {
         upahBulanan: next.tipeUpah === 'Bulanan' ? Math.max(0, Math.round(next.upahBulanan ?? 0)) : 0,
       });
       setWorkers((prev) => prev.map((w) => (w.id === id ? next : w)));
-      runRemote(dbSync.upsertWorker(next, next.projectId ?? activeProjectId, authUserId), 'tenaga kerja');
+      runRemote(dbSync.upsertWorker(next, next.projectId ?? null, authUserId), 'tenaga kerja');
     },
     onDeleteWorker: (id: string) => {
       if (!guardWrite('menghapus data personel')) return;
@@ -1517,12 +1518,13 @@ export default function App() {
           />
         );
       case 'manpower':
-        return <ManpowerView key={activeProjectId ?? 'mp-all'} {...workerProps} />;
+        return <ManpowerView key="mp-global" {...workerProps} />;
       case 'attendance':
         return (
           <AttendanceView
-            key={activeProjectId ?? 'att-all'}
+            key="att-global"
             {...workerProps}
+            projects={projects}
             attendanceLogs={activeAttendanceLogs}
             onUpsertLog={handleUpsertAttendanceLog}
             onBulkUpsertLogs={handleBulkUpsertAttendanceLogs}
