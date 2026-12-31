@@ -154,10 +154,15 @@ export function buildMaterialRequestRecapHtml(
 
   const rowsHtml =
     requests.length === 0
-      ? `<tr><td colspan="9" class="text-center" style="padding:18px;">Belum ada data permintaan material.</td></tr>`
+      ? `<tr><td colspan="10" class="text-center" style="padding:18px;">Belum ada data permintaan material.</td></tr>`
       : requests
           .map((r, idx) => {
             const est = Math.round((r.jumlah || 0) * (r.estimasiHarga || 0));
+            const noteParts = [
+              r.catatan?.trim() || '',
+              r.alasanPenolakan?.trim() ? `Alasan ditolak: ${r.alasanPenolakan.trim()}` : '',
+            ].filter(Boolean);
+            const noteText = noteParts.length > 0 ? noteParts.join(' · ') : '-';
             return `<tr>
               <td class="text-center">${idx + 1}</td>
               <td class="mono">${escapeHtml(r.nomorRequest)}</td>
@@ -168,6 +173,7 @@ export function buildMaterialRequestRecapHtml(
               <td class="text-right mono">${escapeHtml(formatRupiah(est))}</td>
               <td>${escapeHtml(r.pemohon || '-')}</td>
               <td class="text-center"><strong>${escapeHtml(r.status)}</strong>${r.prioritas !== 'Normal' ? `<br/><span style="font-size:7.5px;">(${escapeHtml(r.prioritas)})</span>` : ''}</td>
+              <td class="wrap-text">${escapeHtml(noteText)}</td>
             </tr>`;
           })
           .join('');
@@ -182,15 +188,16 @@ export function buildMaterialRequestRecapHtml(
     <table class="data-table rab-table">
       <thead>
         <tr>
-          <th style="width:28px;">No</th>
-          <th style="width:110px;">No. Request</th>
-          <th style="width:74px;">Tgl Req</th>
+          <th style="width:24px;">No</th>
+          <th style="width:98px;">No. Request</th>
+          <th style="width:66px;">Tgl Req</th>
           <th>Material &amp; Area</th>
-          <th style="width:82px;">Kategori</th>
-          <th style="width:82px;">Jumlah</th>
-          <th style="width:105px;">Est. Nilai</th>
-          <th style="width:98px;">Pemohon</th>
-          <th style="width:82px;">Status</th>
+          <th style="width:74px;">Kategori</th>
+          <th style="width:74px;">Jumlah</th>
+          <th style="width:92px;">Est. Nilai</th>
+          <th style="width:86px;">Pemohon</th>
+          <th style="width:72px;">Status</th>
+          <th style="width:130px;">Keterangan / Catatan</th>
         </tr>
       </thead>
       <tbody>
@@ -198,7 +205,7 @@ export function buildMaterialRequestRecapHtml(
         <tr class="total-row">
           <td colspan="6" class="text-right">TOTAL ESTIMASI (EXCL. DITOLAK)</td>
           <td class="text-right mono">${escapeHtml(formatRupiah(totalEst))}</td>
-          <td colspan="2"></td>
+          <td colspan="3"></td>
         </tr>
       </tbody>
     </table>
@@ -346,21 +353,27 @@ export function downloadMaterialRequestRecapPdf(
 
   autoTable(doc, {
     startY: 30,
-    head: [['No', 'No. Request', 'Tgl Req', 'Material', 'Area', 'Kategori', 'Jumlah', 'Est. Nilai', 'Pemohon', 'Prioritas', 'Status']],
+    head: [['No', 'No. Request', 'Tgl Req', 'Material', 'Area', 'Kategori', 'Jumlah', 'Est. Nilai', 'Pemohon', 'Status', 'Keterangan / Catatan']],
     body: [
-      ...requests.map((r, i) => [
-        String(i + 1),
-        r.nomorRequest,
-        formatShortDateID(r.tanggalRequest),
-        r.namaMaterial,
-        r.areaPekerjaan || '-',
-        r.kategori,
-        `${formatNumberID(r.jumlah, 2)} ${r.satuan}`,
-        formatRupiah(Math.round((r.jumlah || 0) * (r.estimasiHarga || 0))),
-        r.pemohon || '-',
-        r.prioritas,
-        r.status,
-      ]),
+      ...requests.map((r, i) => {
+        const noteParts = [
+          r.catatan?.trim() || '',
+          r.alasanPenolakan?.trim() ? `Alasan ditolak: ${r.alasanPenolakan.trim()}` : '',
+        ].filter(Boolean);
+        return [
+          String(i + 1),
+          r.nomorRequest,
+          formatShortDateID(r.tanggalRequest),
+          r.namaMaterial,
+          r.areaPekerjaan || '-',
+          r.kategori,
+          `${formatNumberID(r.jumlah, 2)} ${r.satuan}`,
+          formatRupiah(Math.round((r.jumlah || 0) * (r.estimasiHarga || 0))),
+          r.pemohon || '-',
+          r.prioritas !== 'Normal' ? `${r.status}\n(${r.prioritas})` : r.status,
+          noteParts.length > 0 ? noteParts.join(' · ') : '-',
+        ];
+      }),
       [
         { content: 'TOTAL ESTIMASI (EXCL. DITOLAK)', colSpan: 7, styles: { halign: 'right', fontStyle: 'bold', fillColor: [241, 245, 249] } },
         { content: formatRupiah(totalEst), styles: { halign: 'right', fontStyle: 'bold', fillColor: [241, 245, 249] } },
@@ -368,16 +381,16 @@ export function downloadMaterialRequestRecapPdf(
       ],
     ],
     theme: 'grid',
-    headStyles: { fillColor: [219, 234, 254], textColor: [15, 23, 42], fontSize: 8, halign: 'center' },
-    styles: { fontSize: 8, textColor: [15, 23, 42], cellPadding: 2 },
+    headStyles: { fillColor: [219, 234, 254], textColor: [15, 23, 42], fontSize: 7.5, halign: 'center' },
+    styles: { fontSize: 7.5, textColor: [15, 23, 42], cellPadding: 2 },
     columnStyles: {
-      0: { halign: 'center', cellWidth: 9 },
-      2: { halign: 'center', cellWidth: 20 },
-      5: { halign: 'center', cellWidth: 22 },
-      6: { halign: 'right', cellWidth: 24 },
-      7: { halign: 'right', cellWidth: 28 },
+      0: { halign: 'center', cellWidth: 8 },
+      2: { halign: 'center', cellWidth: 18 },
+      5: { halign: 'center', cellWidth: 20 },
+      6: { halign: 'right', cellWidth: 21 },
+      7: { halign: 'right', cellWidth: 24 },
       9: { halign: 'center', cellWidth: 20 },
-      10: { halign: 'center', cellWidth: 22 },
+      10: { cellWidth: 42 },
     },
   });
 
